@@ -22,9 +22,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kaely22.toolbox.utils.ShizukuHelper
 import rikka.shizuku.Shizuku
 
@@ -122,7 +122,6 @@ fun PermissionsScreen(onBack: () -> Unit) {
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         
-                        // Indicador visual (Rojo = Faltante, Verde = Concedido)
                         if (perm.isGranted) {
                             Icon(Icons.Filled.CheckCircle, "Concedido", tint = Color(0xFF4CAF50), modifier = Modifier.size(32.dp))
                         } else {
@@ -143,7 +142,6 @@ fun PermissionsScreen(onBack: () -> Unit) {
     }
 }
 
-// Función para comprobar si tenemos el permiso de Uso
 fun hasUsageStatsPermission(context: Context): Boolean {
     val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
     val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
