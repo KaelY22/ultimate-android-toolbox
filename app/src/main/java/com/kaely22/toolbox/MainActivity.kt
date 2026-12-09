@@ -70,7 +70,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MainAppScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
     val navController = rememberNavController()
-    // Instanciamos el ViewModel aquí para que sobreviva a los cambios de pestaña
     val appManagerViewModel: AppManagerViewModel = viewModel()
 
     val items = listOf(
@@ -90,7 +89,6 @@ fun MainAppScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
                         label = { Text(title) },
                         selected = currentDestination?.hierarchy?.any { it.route == route } == true,
                         onClick = {
-                            // CORRECCIÓN DE NAVEGACIÓN: restoreState = false para que siempre vaya a la raíz
                             navController.navigate(route) {
                                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
@@ -105,11 +103,12 @@ fun MainAppScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
         NavHost(navController = navController, startDestination = "home", modifier = Modifier.padding(padding)) {
             composable("home") { HomeScreen(navController) }
             composable("tools") { ToolsScreen(navController) }
-            composable("settings") { SettingsScreen(isDarkTheme, onToggleTheme) }
+            composable("settings") { SettingsScreen(navController, isDarkTheme, onToggleTheme) }
+            composable("permissions") { PermissionsScreen(onBack = { navController.popBackStack() }) } // NUEVA RUTA
             composable("terminal") { TerminalScreen(onBack = { navController.popBackStack() }) }
             composable("app_manager") { 
                 AppManagerScreen(
-                    viewModel = appManagerViewModel, // Pasamos el ViewModel
+                    viewModel = appManagerViewModel,
                     onBack = { navController.popBackStack() }, 
                     onNavigateToDetail = { pkg -> navController.navigate("app_detail/$pkg") }
                 ) 
@@ -261,11 +260,21 @@ fun ToolsScreen(navController: androidx.navigation.NavController) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
+fun SettingsScreen(navController: androidx.navigation.NavController, isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
     Scaffold(
         topBar = { CenterAlignedTopAppBar(title = { Text("Ajustes", fontWeight = FontWeight.Bold) }) }
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+        Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            
+            // BOTÓN DE PERMISOS AÑADIDO AQUÍ
+            ElevatedCard(onClick = { navController.navigate("permissions") }, modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Text("Permisos de la App", fontWeight = FontWeight.Bold)
+                }
+            }
+
             ElevatedCard(onClick = onToggleTheme, modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode, contentDescription = null)

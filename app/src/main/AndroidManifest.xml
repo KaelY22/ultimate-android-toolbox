@@ -4,8 +4,9 @@
 
     <uses-permission android:name="moe.shizuku.manager.permission.API" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-    <!-- Permiso necesario para leer el peso real de las apps -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="true"
