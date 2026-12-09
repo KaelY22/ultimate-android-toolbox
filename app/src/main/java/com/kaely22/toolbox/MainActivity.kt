@@ -48,8 +48,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            // Estado para el tema (por defecto sigue al sistema)
-            var isDarkTheme by remember { mutableStateOf(isSystemInDarkTheme()) }
+            // CORRECCIÓN: Evaluamos el tema del sistema ANTES de guardarlo en memoria
+            val systemTheme = isSystemInDarkTheme()
+            var isDarkTheme by remember { mutableStateOf(systemTheme) }
 
             ToolboxTheme(darkTheme = isDarkTheme) {
                 Surface(
@@ -96,11 +97,12 @@ fun ToolboxHomeScreen(
         onDispose { Shizuku.removeRequestPermissionResultListener(permissionListener) }
     }
 
+    // CORRECCIÓN: Cambiados todos a Icons.Filled para que coincidan con el import
     val tools = listOf(
-        ToolItem("Shizuku", if(hasShizukuPermission) "Conectado" else "Desconectado", Icons.Outlined.Terminal),
-        ToolItem("Limpieza", "Liberar espacio", Icons.Outlined.CleaningServices),
-        ToolItem("Ajustes", "Preferencias", Icons.Outlined.Settings),
-        ToolItem("Info", "Acerca de la app", Icons.Outlined.Info)
+        ToolItem("Shizuku", if(hasShizukuPermission) "Conectado" else "Desconectado", Icons.Filled.Terminal),
+        ToolItem("Limpieza", "Liberar espacio", Icons.Filled.CleaningServices),
+        ToolItem("Ajustes", "Preferencias", Icons.Filled.Settings),
+        ToolItem("Info", "Acerca de la app", Icons.Filled.Info)
     )
 
     Scaffold(
@@ -108,7 +110,6 @@ fun ToolboxHomeScreen(
             CenterAlignedTopAppBar(
                 title = { Text("Toolbox", fontWeight = FontWeight.Bold) },
                 actions = {
-                    // Botón para cambiar Tema Claro/Oscuro
                     IconButton(onClick = onToggleTheme) {
                         Icon(
                             imageVector = if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
@@ -127,7 +128,6 @@ fun ToolboxHomeScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            // Banner de Shizuku (Solo se muestra si no hay permisos)
             if (!hasShizukuPermission) {
                 ElevatedCard(
                     modifier = Modifier
@@ -143,7 +143,7 @@ fun ToolboxHomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Warning,
+                            imageVector = Icons.Filled.Warning, // CORREGIDO
                             contentDescription = "Alerta",
                             tint = MaterialTheme.colorScheme.onErrorContainer
                         )
@@ -173,7 +173,6 @@ fun ToolboxHomeScreen(
                 }
             }
 
-            // Cuadrícula de herramientas
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 contentPadding = PaddingValues(16.dp),
@@ -196,7 +195,7 @@ fun ToolCard(tool: ToolItem) {
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f),
-        shape = RoundedCornerShape(24.dp), // Bordes más redondeados, estilo moderno
+        shape = RoundedCornerShape(24.dp),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
     ) {
         Column(
