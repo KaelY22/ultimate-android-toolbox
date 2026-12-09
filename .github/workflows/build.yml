@@ -3,7 +3,10 @@ name: Build & Release APK
 on:
   push:
     branches: [ "main", "master" ]
-  workflow_dispatch: 
+  workflow_dispatch:
+
+permissions:
+  contents: write # Permiso necesario para crear Releases
 
 jobs:
   build:
@@ -23,7 +26,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
-          gradle-version: 8.4 # FORZAMOS LA VERSIÓN COMPATIBLE
+          gradle-version: 8.4
 
       - name: Build Release APK
         run: gradle assembleRelease
@@ -35,7 +38,7 @@ jobs:
 
       - name: Create Release
         id: create_release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2 # Actualizado a v2
         if: startsWith(github.ref, 'refs/heads/')
         with:
           tag_name: v1.0.${{ github.run_number }}
