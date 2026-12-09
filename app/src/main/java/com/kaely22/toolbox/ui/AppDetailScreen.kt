@@ -14,9 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.kaely22.toolbox.utils.ShizukuHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -27,6 +27,19 @@ fun AppDetailScreen(packageName: String, onBack: () -> Unit) {
     var isLoading by remember { mutableStateOf(true) }
     var details by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
 
+    // Función para formatear bytes a texto legible
+    fun formatSize(bytes: Long): String {
+        if (bytes <= 0) return "0 B"
+        val kb = bytes / 1024.0
+        val mb = kb / 1024.0
+        val gb = mb / 1024.0
+        return when {
+            gb >= 1.0 -> String.format(Locale.US, "%.2f GB", gb)
+            mb >= 1.0 -> String.format(Locale.US, "%.1f MB", mb)
+            else -> String.format(Locale.US, "%.0f KB", kb)
+        }
+    }
+
     LaunchedEffect(packageName) {
         withContext(Dispatchers.IO) {
             val pm = context.packageManager
@@ -35,28 +48,37 @@ fun AppDetailScreen(packageName: String, onBack: () -> Unit) {
                 val appInfo = pkgInfo.applicationInfo
                 val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
                 
-                // Calcular tamaños
-                val apkPath = appInfo.sourceDir
-                val apkSize = File(apkPath).length() / (1024 * 1024)
-                val dataDir = File(appInfo.dataDir)
-                var dataSize = 0L
-                if (dataDir.exists()) dataDir.walkTopDown().forEach { if (it.isFile) dataSize += it.length() }
-                val dataMB = dataSize / (1024 * 1024)
+                // Tamaño del APK
+                val apkSize = java.io.File(appInfo.sourceDir).length()
+                
+                // Usar Shizuku para calcular el tamaño real de Datos y Caché
+                val dataDir = "/data/user/0/$packageName"
+                val cacheDir = "$dataDir/cache"
+                
+                val dataResult = ShizukuHelper.executeCommand("du -sb $dataDir 2>/dev/null")
+                val cacheResult = ShizukuHelper.executeCommand("du -sb $cacheDir 2>/dev/null")
+                
+                // Parsear la salida de du (ej: "1048576\t/data/user/0/com.ejemplo")
+                val dataSize = dataResult.split("\t").firstOrNull()?.trim()?.toLongOrNull() ?: 0L
+                val cacheSize = cacheResult.split("\t").firstOrNull()?.trim()?.toLongOrNull() ?: 0L
+                val totalSize = apkSize + dataSize
 
                 val list = listOf(
                     "Nombre" to pm.getApplicationLabel(appInfo).toString(),
                     "Paquete" to packageName,
                     "Versión" to (pkgInfo.versionName ?: "Desconocida"),
                     "Código de versión" to pkgInfo.longVersionCode.toString(),
-                    "Tamaño APK" to "$apkSize MB",
-                    "Tamaño Datos" to "$dataMB MB",
+                    "Tamaño APK" to formatSize(apkSize),
+                    "Tamaño Datos" to formatSize(dataSize),
+                    "Tamaño Caché" to formatSize(cacheSize),
+                    "Tamaño Total" to formatSize(totalSize),
                     "Instalada el" to dateFormat.format(Date(pkgInfo.firstInstallTime)),
                     "Actualizada el" to dateFormat.format(Date(pkgInfo.lastUpdateTime)),
                     "SDK Target" to appInfo.targetSdkVersion.toString(),
                     "Min SDK" to appInfo.minSdkVersion.toString(),
                     "Es Sistema" to if ((appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0) "Sí" else "No",
                     "UID" to appInfo.uid.toString(),
-                    "Ruta APK" to apkPath
+                    "Ruta APK" to appInfo.sourceDir
                 )
                 details = list
             } catch (e: Exception) {

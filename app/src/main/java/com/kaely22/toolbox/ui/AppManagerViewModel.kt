@@ -34,12 +34,10 @@ class AppManagerViewModel : ViewModel() {
     var config = mutableStateOf(GlobalConfig())
     var isLoading = mutableStateOf(true)
 
-    // Estados persistentes para la UI
     var searchQuery = mutableStateOf("")
-    var filterMode = mutableIntStateOf(0) // 0=Todas, 1=Usuario, 2=Sistema
-    var sortMode = mutableIntStateOf(0) // 0=Nombre, 1=Tamaño
+    var filterMode = mutableIntStateOf(0)
+    var sortMode = mutableIntStateOf(0)
 
-    // Función auxiliar para formatear Bytes a MB o GB
     private fun formatSize(bytes: Long): String {
         if (bytes <= 0) return "0 B"
         val kb = bytes / 1024.0
@@ -58,7 +56,7 @@ class AppManagerViewModel : ViewModel() {
         viewModelScope.launch {
             isLoading.value = true
             withContext(Dispatchers.IO) {
-                // 1. Darnos el permiso mágico con Shizuku para leer tamaños reales
+                // Aseguramos el permiso vía Shizuku
                 if (ShizukuHelper.isReady()) {
                     ShizukuHelper.grantUsageStats(context.packageName)
                 }
@@ -76,19 +74,21 @@ class AppManagerViewModel : ViewModel() {
                 frozenApps.addAll(conf.frozenApps)
 
                 val pm = context.packageManager
-                val storageManager = context.getSystemService(Context.STORAGE_SERVICE) as StorageManager
                 val uuid = StorageManager.UUID_DEFAULT
+                val storageStatsManager = context.getSystemService(Context.STORAGE_STATS_SERVICE) as android.app.usage.StorageStatsManager
 
                 val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA).map {
                     var totalSize = 0L
                     try {
-                        // Intentar obtener el tamaño completo (APK + Data + Cache)
-                        val storageStatsManager = context.getSystemService(Context.STORAGE_STATS_SERVICE) as android.app.usage.StorageStatsManager
                         val stats = storageStatsManager.queryStatsForPackage(uuid, it.packageName, android.os.Process.myUserHandle())
                         totalSize = stats.appBytes + stats.dataBytes + stats.cacheBytes
                     } catch (e: Exception) {
-                        // Si falla, calculamos al menos el APK
-                        totalSize = File(it.sourceDir).length()
+                        // Si falla (algunos dispositivos bloquean la API), usamos Shizuku para sacar el tamaño real
+                        val apkSize = File(it.sourceDir).length()
+                        val dataDir = "/data/user/0/${it.packageName}"
+                        val duResult = ShizukuHelper.executeCommand("du -sb $dataDir 2>/dev/null")
+                        val dataSize = duResult.split("\t").firstOrNull()?.trim()?.toLongOrNull() ?: 0L
+                        totalSize = apkSize + dataSize
                     }
 
                     AppModel(
@@ -96,7 +96,7 @@ class AppManagerViewModel : ViewModel() {
                         appName = pm.getApplicationLabel(it).toString(),
                         isSystem = (it.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
                         totalSizeBytes = totalSize,
-                        sizeText = formatSize(totalSize), // Usamos el formateador
+                        sizeText = formatSize(totalSize),
                         bitmapIcon = try { pm.getApplicationIcon(it).toBitmap(96, 96) } catch (e: Exception) { null }
                     )
                 }

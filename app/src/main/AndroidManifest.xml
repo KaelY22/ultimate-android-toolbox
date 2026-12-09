@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Permisos de Shizuku (siempre se solicitan en tiempo de ejecución) -->
     <uses-permission android:name="moe.shizuku.manager.permission.API" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Permiso necesario para leer el peso real de las apps -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
     <application
         android:allowBackup="true"
@@ -11,7 +13,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Toolbox">
         
-        <!-- Proveedor de Shizuku requerido -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
