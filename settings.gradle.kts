@@ -10,7 +10,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = uri("https://api.xposed.info/") } // Para Shizuku
     }
 }
 rootProject.name = "Ultimate Android Toolbox"
