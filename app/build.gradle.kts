@@ -49,6 +49,9 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     
+    // Google Material Design (Para el tema XML y componentes clásicos)
+    implementation("com.google.android.material:material:1.11.0")
+
     // Shizuku API
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
