@@ -48,7 +48,6 @@ fun AppManagerScreen(
                 title = { Text("Gestor de Apps") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Volver") } },
                 actions = {
-                    // Botón de recargar
                     IconButton(onClick = { viewModel.loadData(context, forceRefresh = true) }) {
                         Icon(Icons.Filled.Refresh, "Recargar")
                     }
@@ -124,7 +123,6 @@ fun AppManagerScreen(
 fun AppListTab(viewModel: AppManagerViewModel, onNavigateToDetail: (String) -> Unit, onAddToCategoryClick: (String) -> Unit) {
     var showSortMenu by remember { mutableStateOf(false) }
 
-    // Usamos los estados del ViewModel para que persistan
     val query = viewModel.searchQuery.value
     val filterMode = viewModel.filterMode.value
     val sortMode = viewModel.sortMode.value
@@ -138,7 +136,7 @@ fun AppListTab(viewModel: AppManagerViewModel, onNavigateToDetail: (String) -> U
         }
         matchesQuery && matchesFilter
     }.let {
-        if (sortMode == 1) it.sortedByDescending { app -> app.totalSizeMb }
+        if (sortMode == 1) it.sortedByDescending { app -> app.totalSizeBytes } // Ordenamos por bytes reales
         else it.sortedBy { app -> app.appName.lowercase() }
     }
 
@@ -191,7 +189,6 @@ fun AppCard(app: AppModel, isFrozen: Boolean, onDetail: (String) -> Unit, onAddC
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Icono
             if (app.bitmapIcon != null) {
                 Image(
                     bitmap = app.bitmapIcon.asImageBitmap(), contentDescription = null,
@@ -204,14 +201,12 @@ fun AppCard(app: AppModel, isFrozen: Boolean, onDetail: (String) -> Unit, onAddC
             
             Spacer(modifier = Modifier.width(16.dp))
             
-            // Textos
             Column(modifier = Modifier.weight(1f).clickable { onDetail(app.packageName) }) {
                 Text(app.appName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${app.totalSizeMb} MB", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text(app.sizeText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) // Usamos el texto formateado
             }
 
-            // Botón de 3 puntos
             Box {
                 IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, "Opciones") }
                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
@@ -278,7 +273,6 @@ fun FreezerTab(viewModel: AppManagerViewModel) {
                     if (catApps.isEmpty()) {
                         Text("Vacío. Añade apps desde la pestaña principal.", style = MaterialTheme.typography.bodySmall)
                     } else {
-                        // Grid de 4 columnas con nombres debajo
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(4),
                             modifier = Modifier.heightIn(max = 400.dp),

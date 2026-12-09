@@ -1,10 +1,8 @@
 package com.kaely22.toolbox.ui
 
-import android.app.usage.StorageStatsManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.os.Environment
 import android.os.storage.StorageManager
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -19,13 +17,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.UUID
+import java.util.Locale
 
 data class AppModel(
     val packageName: String,
     val appName: String,
     val isSystem: Boolean,
-    val totalSizeMb: Long,
+    val totalSizeBytes: Long,
+    val sizeText: String,
     val bitmapIcon: android.graphics.Bitmap?
 )
 
@@ -40,12 +39,30 @@ class AppManagerViewModel : ViewModel() {
     var filterMode = mutableIntStateOf(0) // 0=Todas, 1=Usuario, 2=Sistema
     var sortMode = mutableIntStateOf(0) // 0=Nombre, 1=Tamaño
 
+    // Función auxiliar para formatear Bytes a MB o GB
+    private fun formatSize(bytes: Long): String {
+        if (bytes <= 0) return "0 B"
+        val kb = bytes / 1024.0
+        val mb = kb / 1024.0
+        val gb = mb / 1024.0
+        return when {
+            gb >= 1.0 -> String.format(Locale.US, "%.2f GB", gb)
+            mb >= 1.0 -> String.format(Locale.US, "%.0f MB", mb)
+            else -> String.format(Locale.US, "%.0f KB", kb)
+        }
+    }
+
     fun loadData(context: Context, forceRefresh: Boolean = false) {
-        if (!forceRefresh && allApps.isNotEmpty()) return // Usar caché si ya está cargado
+        if (!forceRefresh && allApps.isNotEmpty()) return
 
         viewModelScope.launch {
             isLoading.value = true
             withContext(Dispatchers.IO) {
+                // 1. Darnos el permiso mágico con Shizuku para leer tamaños reales
+                if (ShizukuHelper.isReady()) {
+                    ShizukuHelper.grantUsageStats(context.packageName)
+                }
+
                 val conf = ConfigManager.loadConfig(context)
                 config.value = conf
 
@@ -60,27 +77,26 @@ class AppManagerViewModel : ViewModel() {
 
                 val pm = context.packageManager
                 val storageManager = context.getSystemService(Context.STORAGE_SERVICE) as StorageManager
-                val storageStatsManager = context.getSystemService(Context.STORAGE_STATS_SERVICE) as StorageStatsManager
                 val uuid = StorageManager.UUID_DEFAULT
 
                 val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA).map {
                     var totalSize = 0L
                     try {
-                        // Intentar obtener el tamaño total (APK + Data + Cache)
+                        // Intentar obtener el tamaño completo (APK + Data + Cache)
+                        val storageStatsManager = context.getSystemService(Context.STORAGE_STATS_SERVICE) as android.app.usage.StorageStatsManager
                         val stats = storageStatsManager.queryStatsForPackage(uuid, it.packageName, android.os.Process.myUserHandle())
                         totalSize = stats.appBytes + stats.dataBytes + stats.cacheBytes
                     } catch (e: Exception) {
-                        // Fallback al tamaño del APK si no hay permiso de uso
+                        // Si falla, calculamos al menos el APK
                         totalSize = File(it.sourceDir).length()
                     }
-                    
-                    val sizeMb = totalSize / (1024 * 1024)
 
                     AppModel(
                         packageName = it.packageName,
                         appName = pm.getApplicationLabel(it).toString(),
                         isSystem = (it.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
-                        totalSizeMb = sizeMb,
+                        totalSizeBytes = totalSize,
+                        sizeText = formatSize(totalSize), // Usamos el formateador
                         bitmapIcon = try { pm.getApplicationIcon(it).toBitmap(96, 96) } catch (e: Exception) { null }
                     )
                 }

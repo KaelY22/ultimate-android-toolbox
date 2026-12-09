@@ -39,4 +39,9 @@ object ShizukuHelper {
         val out = executeCommand("pm list packages -d")
         return out.split("\n").filter { it.startsWith("package:") }.map { it.replace("package:", "").trim() }.toSet()
     }
+
+    // NUEVO: Otorgar permiso de lectura de almacenamiento para calcular el tamaño real
+    fun grantUsageStats(pkg: String) {
+        executeCommand("appops set $pkg GET_USAGE_STATS allow")
+    }
 }
