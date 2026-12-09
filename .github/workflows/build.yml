@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # Permiso necesario para crear Releases
+  contents: write
 
 jobs:
   build:
@@ -34,11 +34,11 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p build_output
-          cp app/build/outputs/apk/release/app-release-unsigned.apk build_output/Toolbox-v1.0.apk || cp app/build/outputs/apk/release/app-release.apk build_output/Toolbox-v1.0.apk
+          cp app/build/outputs/apk/release/app-release.apk build_output/Toolbox-v1.0.apk
 
       - name: Create Release
         id: create_release
-        uses: softprops/action-gh-release@v2 # Actualizado a v2
+        uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/heads/')
         with:
           tag_name: v1.0.${{ github.run_number }}
