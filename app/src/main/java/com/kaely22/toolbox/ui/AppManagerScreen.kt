@@ -55,12 +55,11 @@ fun AppManagerScreen(onBack: () -> Unit) {
             LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
                 items(apps) { pkg ->
                     ListItem(
-                        headlineText = { Text(pkg) },
+                        headlineContent = { Text(pkg) }, // CORREGIDO AQUÍ
                         trailingContent = {
                             IconButton(onClick = {
                                 scope.launch {
                                     withContext(Dispatchers.IO) { ShizukuHelper.executeCommand("am force-stop $pkg") }
-                                    // Lo removemos visualmente para dar feedback
                                     apps = apps.filter { it != pkg }
                                 }
                             }) {

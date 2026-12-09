@@ -12,7 +12,16 @@ object ShizukuHelper {
     fun executeCommand(command: String): String {
         if (!isReady()) return "Error: Shizuku no está listo o sin permisos."
         return try {
-            val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+            // Usamos reflexión para acceder a newProcess que está oculto
+            val method = Shizuku::class.java.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java
+            )
+            method.isAccessible = true
+            val process = method.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
+
             val reader = BufferedReader(InputStreamReader(process.inputStream))
             val output = StringBuilder()
             var line: String?
