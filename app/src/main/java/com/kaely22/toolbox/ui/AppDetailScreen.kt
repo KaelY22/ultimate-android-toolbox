@@ -1,7 +1,9 @@
 package com.kaely22.toolbox.ui
 
+import android.app.usage.StorageStatsManager
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.os.storage.StorageManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.kaely22.toolbox.utils.ShizukuHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -27,7 +30,6 @@ fun AppDetailScreen(packageName: String, onBack: () -> Unit) {
     var isLoading by remember { mutableStateOf(true) }
     var details by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
 
-    // Función para formatear bytes a texto legible
     fun formatSize(bytes: Long): String {
         if (bytes <= 0) return "0 B"
         val kb = bytes / 1024.0
@@ -48,30 +50,46 @@ fun AppDetailScreen(packageName: String, onBack: () -> Unit) {
                 val appInfo = pkgInfo.applicationInfo
                 val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
                 
-                // Tamaño del APK
-                val apkSize = java.io.File(appInfo.sourceDir).length()
-                
-                // Usar Shizuku para calcular el tamaño real de Datos y Caché
-                val dataDir = "/data/user/0/$packageName"
-                val cacheDir = "$dataDir/cache"
-                
-                val dataResult = ShizukuHelper.executeCommand("du -sb $dataDir 2>/dev/null")
-                val cacheResult = ShizukuHelper.executeCommand("du -sb $cacheDir 2>/dev/null")
-                
-                // Parsear la salida de du (ej: "1048576\t/data/user/0/com.ejemplo")
-                val dataSize = dataResult.split("\t").firstOrNull()?.trim()?.toLongOrNull() ?: 0L
-                val cacheSize = cacheResult.split("\t").firstOrNull()?.trim()?.toLongOrNull() ?: 0L
-                val totalSize = apkSize + dataSize
+                var apkSize = 0L
+                var dataSize = 0L
+                var cacheSize = 0L
+                var totalSize = 0L
+                var usedFallback = false
+
+                try {
+                    val storageStatsManager = context.getSystemService(Context.STORAGE_STATS_SERVICE) as StorageStatsManager
+                    val uuid = StorageManager.UUID_DEFAULT
+                    val stats = storageStatsManager.queryStatsForPackage(uuid, packageName, android.os.Process.myUserHandle())
+                    
+                    apkSize = stats.appBytes
+                    dataSize = stats.dataBytes
+                    cacheSize = stats.cacheBytes
+                    totalSize = apkSize + dataSize + cacheSize + stats.externalDataBytes + stats.externalCacheBytes
+                } catch (e: Exception) {
+                    // Fallback a Dumpsys
+                    usedFallback = true
+                    val dumpsysStats = ShizukuHelper.getAppStatsFromDumpsys(packageName)
+                    apkSize = dumpsysStats["app"] ?: 0L
+                    dataSize = dumpsysStats["data"] ?: 0L
+                    cacheSize = dumpsysStats["cache"] ?: 0L
+                    totalSize = dumpsysStats["total"] ?: 0L
+                }
+
+                // Si dumpsys también falló, usamos el tamaño del archivo APK físico
+                if (apkSize == 0L) apkSize = File(appInfo.sourceDir).length()
 
                 val list = listOf(
                     "Nombre" to pm.getApplicationLabel(appInfo).toString(),
                     "Paquete" to packageName,
                     "Versión" to (pkgInfo.versionName ?: "Desconocida"),
                     "Código de versión" to pkgInfo.longVersionCode.toString(),
+                    "--- ALMACENAMIENTO ---" to "---",
                     "Tamaño APK" to formatSize(apkSize),
-                    "Tamaño Datos" to formatSize(dataSize),
-                    "Tamaño Caché" to formatSize(cacheSize),
-                    "Tamaño Total" to formatSize(totalSize),
+                    "Datos Internos" to formatSize(dataSize),
+                    "Caché Interna" to formatSize(cacheSize),
+                    "Tamaño Total (con Ext)" to formatSize(totalSize),
+                    "Método de lectura" to if (usedFallback) "Shizuku (dumpsys)" else "API Android",
+                    "--- INFORMACIÓN DEL SISTEMA ---" to "---",
                     "Instalada el" to dateFormat.format(Date(pkgInfo.firstInstallTime)),
                     "Actualizada el" to dateFormat.format(Date(pkgInfo.lastUpdateTime)),
                     "SDK Target" to appInfo.targetSdkVersion.toString(),
@@ -109,13 +127,17 @@ fun AppDetailScreen(packageName: String, onBack: () -> Unit) {
                     .padding(padding)
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 details.forEach { (label, value) ->
-                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                            Text(value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                    if (label.startsWith("---")) {
+                        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                    } else {
+                        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                Text(value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

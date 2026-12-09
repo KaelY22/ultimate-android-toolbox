@@ -40,8 +40,34 @@ object ShizukuHelper {
         return out.split("\n").filter { it.startsWith("package:") }.map { it.replace("package:", "").trim() }.toSet()
     }
 
-    // NUEVO: Otorgar permiso de lectura de almacenamiento para calcular el tamaño real
     fun grantUsageStats(pkg: String) {
         executeCommand("appops set $pkg GET_USAGE_STATS allow")
+    }
+
+    // MAGIA NEGRA: Extraer los tamaños usando dumpsys
+    fun getAppStatsFromDumpsys(pkg: String): Map<String, Long> {
+        val result = mutableMapOf("app" to 0L, "data" to 0L, "cache" to 0L, "total" to 0L)
+        if (!isReady()) return result
+
+        val output = executeCommand("dumpsys diskstats")
+        // El formato es: Package:com.pkg, AppSize, DataSize, CacheSize, ExtData, ExtCache
+        val line = output.split("\n").find { it.startsWith("Package:$pkg,") }
+        
+        if (line != null) {
+            val parts = line.substringAfter("Package:$pkg,").split(",")
+            if (parts.size >= 3) {
+                val appSize = parts[0].toLongOrNull() ?: 0L
+                val dataSize = parts[1].toLongOrNull() ?: 0L
+                val cacheSize = parts[2].toLongOrNull() ?: 0L
+                val extData = if (parts.size > 3) parts[3].toLongOrNull() ?: 0L else 0L
+                val extCache = if (parts.size > 4) parts[4].toLongOrNull() ?: 0L else 0L
+                
+                result["app"] = appSize
+                result["data"] = dataSize
+                result["cache"] = cacheSize
+                result["total"] = appSize + dataSize + cacheSize + extData + extCache
+            }
+        }
+        return result
     }
 }

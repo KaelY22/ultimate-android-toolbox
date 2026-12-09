@@ -56,10 +56,7 @@ class AppManagerViewModel : ViewModel() {
         viewModelScope.launch {
             isLoading.value = true
             withContext(Dispatchers.IO) {
-                // Aseguramos el permiso vía Shizuku
-                if (ShizukuHelper.isReady()) {
-                    ShizukuHelper.grantUsageStats(context.packageName)
-                }
+                if (ShizukuHelper.isReady()) ShizukuHelper.grantUsageStats(context.packageName)
 
                 val conf = ConfigManager.loadConfig(context)
                 config.value = conf
@@ -81,14 +78,12 @@ class AppManagerViewModel : ViewModel() {
                     var totalSize = 0L
                     try {
                         val stats = storageStatsManager.queryStatsForPackage(uuid, it.packageName, android.os.Process.myUserHandle())
-                        totalSize = stats.appBytes + stats.dataBytes + stats.cacheBytes
+                        totalSize = stats.appBytes + stats.dataBytes + stats.cacheBytes + stats.externalDataBytes + stats.externalCacheBytes
                     } catch (e: Exception) {
-                        // Si falla (algunos dispositivos bloquean la API), usamos Shizuku para sacar el tamaño real
-                        val apkSize = File(it.sourceDir).length()
-                        val dataDir = "/data/user/0/${it.packageName}"
-                        val duResult = ShizukuHelper.executeCommand("du -sb $dataDir 2>/dev/null")
-                        val dataSize = duResult.split("\t").firstOrNull()?.trim()?.toLongOrNull() ?: 0L
-                        totalSize = apkSize + dataSize
+                        // Fallback a Dumpsys
+                        val dumpsysStats = ShizukuHelper.getAppStatsFromDumpsys(it.packageName)
+                        totalSize = dumpsysStats["total"] ?: 0L
+                        if (totalSize == 0L) totalSize = File(it.sourceDir).length()
                     }
 
                     AppModel(
