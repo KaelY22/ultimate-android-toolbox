@@ -1,5 +1,6 @@
 package com.kaely22.toolbox
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -8,8 +9,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
-import android.app.ActivityManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -21,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -39,6 +40,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import rikka.shizuku.Shizuku
+import java.util.Locale
 
 // --- SISTEMA DE TEMAS ---
 @Composable
@@ -142,10 +144,9 @@ fun HomeScreen() {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
 
-    // Datos simulados para favoritos
     val favorites = listOf(
-        ToolItem("Shizuku", "Desconectado", Icons.Filled.Terminal, isComingSoon = false),
-        ToolItem("Limpieza", "Liberar espacio", Icons.Filled.CleaningServices, isComingSoon = true)
+        ToolItem("Shizuku", "Estado de la conexión y permisos", Icons.Filled.Terminal, isComingSoon = false),
+        ToolItem("Limpieza", "Liberar espacio en caché", Icons.Filled.CleaningServices, isComingSoon = true)
     )
 
     Column(
@@ -155,41 +156,38 @@ fun HomeScreen() {
             .padding(16.dp)
     ) {
         Text(
-            "Información del Dispositivo",
-            style = MaterialTheme.typography.titleLarge,
+            "Información Detallada",
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.height(12.dp))
         
-        SystemInfoDashboard(context)
+        // Panel de información expansible
+        DetailedDeviceInfo(context)
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            "Tus Favoritos",
-            style = MaterialTheme.typography.titleLarge,
+            "Accesos Rápidos",
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Grid de favoritos dentro de una columna con scroll
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            userScrollEnabled = false, // Desactivamos scroll interno porque el padre ya scrollea
-            modifier = Modifier.heightIn(max = 500.dp) // Altura máxima para evitar problemas
+        // Lista compacta de favoritos
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(favorites) { tool ->
-                ToolCard(tool)
+            favorites.forEach { tool ->
+                CompactToolItem(tool)
             }
         }
     }
 }
 
-// --- PANEL DE INFO DEL SISTEMA ---
+// --- PANEL DE INFO DETALLADA ---
 @Composable
-fun SystemInfoDashboard(context: Context) {
+fun DetailedDeviceInfo(context: Context) {
     // Batería
     val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
     val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -200,47 +198,129 @@ fun SystemInfoDashboard(context: Context) {
     val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
     val memoryInfo = ActivityManager.MemoryInfo()
     activityManager.getMemoryInfo(memoryInfo)
-    val totalRamGB = memoryInfo.totalMem / (1024.0 * 1024.0 * 1024.0)
-    val availableRamGB = memoryInfo.availMem / (1024.0 * 1024.0 * 1024.0)
-    val usedRamGB = totalRamGB - availableRamGB
+    val totalRam = memoryInfo.totalMem / (1024.0 * 1024.0 * 1024.0)
+    val usedRam = totalRam - (memoryInfo.availMem / (1024.0 * 1024.0 * 1024.0))
 
     // Almacenamiento
     val stat = StatFs(Environment.getDataDirectory().path)
-    val totalStorageGB = (stat.blockCountLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0)
-    val availableStorageGB = (stat.availableBlocksLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0)
-    val usedStorageGB = totalStorageGB - availableStorageGB
+    val totalStorage = (stat.blockCountLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0)
+    val usedStorage = totalStorage - ((stat.availableBlocksLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0))
 
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            InfoColumn(label = "Batería", value = "$batteryPct%", icon = Icons.Filled.BatteryFull)
-            InfoColumn(label = "RAM", value = String.format("%.1fG", usedRamGB), icon = Icons.Filled.Memory)
-            InfoColumn(label = "Disco", value = String.format("%.1fG", usedStorageGB), icon = Icons.Filled.Storage)
+    // Pantalla y CPU
+    val metrics = context.resources.displayMetrics
+    val screenRes = "${metrics.widthPixels} x ${metrics.heightPixels}"
+    val cpuCores = Runtime.getRuntime().availableProcessors().toString()
+
+    // Grid de 2 columnas para la info
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InfoMiniCard(Modifier.weight(1f), "Modelo", Build.MODEL, Icons.Outlined.Smartphone)
+            InfoMiniCard(Modifier.weight(1f), "Android", Build.VERSION.RELEASE, Icons.Outlined.Android)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InfoMiniCard(Modifier.weight(1f), "Batería", "$batteryPct%", Icons.Outlined.BatteryFull)
+            InfoMiniCard(Modifier.weight(1f), "Pantalla", screenRes, Icons.Outlined.AspectRatio)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InfoMiniCard(Modifier.weight(1f), "RAM", String.format(Locale.US, "%.1f / %.1f GB", usedRam, totalRam), Icons.Outlined.Memory)
+            InfoMiniCard(Modifier.weight(1f), "Almacenamiento", String.format(Locale.US, "%.1f GB Libre", totalStorage - usedStorage), Icons.Outlined.Storage)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InfoMiniCard(Modifier.weight(1f), "Núcleos CPU", cpuCores, Icons.Outlined.DeveloperBoard)
+            InfoMiniCard(Modifier.weight(1f), "Arquitectura", Build.SUPPORTED_ABIS[0], Icons.Outlined.Memory) // Reutilizando icono
         }
     }
 }
 
 @Composable
-fun InfoColumn(label: String, value: String, icon: ImageVector) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary)
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(text = value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(text = label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun InfoMiniCard(modifier: Modifier = Modifier, label: String, value: String, icon: ImageVector) {
+    ElevatedCard(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(text = value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 
-// --- PANTALLA DE HERRAMIENTAS (TODAS) ---
+// --- COMPONENTE DE LISTA COMPACTA ---
+@Composable
+fun CompactToolItem(tool: ToolItem) {
+    ElevatedCard(
+        onClick = tool.onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = tool.icon,
+                        contentDescription = tool.title,
+                        modifier = Modifier.size(24.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = tool.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (tool.isComingSoon) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text(
+                                "Pronto",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = tool.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Ir",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+// --- PANTALLA DE HERRAMIENTAS ---
 @Composable
 fun ToolsScreen() {
     val allTools = listOf(
@@ -279,7 +359,7 @@ fun SettingsScreen() {
     }
 }
 
-// --- COMPONENTES REUTILIZABLES ---
+// --- COMPONENTES BASE ---
 data class ToolItem(
     val title: String,
     val description: String,
@@ -288,6 +368,7 @@ data class ToolItem(
     val onClick: () -> Unit = {}
 )
 
+// Tarjeta cuadrada (solo para la pantalla de "Herramientas")
 @Composable
 fun ToolCard(tool: ToolItem) {
     ElevatedCard(
@@ -328,8 +409,6 @@ fun ToolCard(tool: ToolItem) {
                     textAlign = TextAlign.Center
                 )
             }
-
-            // Etiqueta "Próximamente"
             if (tool.isComingSoon) {
                 Surface(
                     color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -337,7 +416,7 @@ fun ToolCard(tool: ToolItem) {
                     modifier = Modifier.align(Alignment.TopEnd)
                 ) {
                     Text(
-                        text = "Próximamente",
+                        text = "Pronto",
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         color = MaterialTheme.colorScheme.onTertiaryContainer
