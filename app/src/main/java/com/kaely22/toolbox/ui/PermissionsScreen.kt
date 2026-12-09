@@ -24,7 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleOwner
 import com.kaely22.toolbox.utils.ShizukuHelper
 import rikka.shizuku.Shizuku
 
@@ -40,7 +40,8 @@ data class PermissionItem(
 @Composable
 fun PermissionsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
+    // Obtenemos el LifecycleOwner directamente del contexto
+    val lifecycleOwner = context as? LifecycleOwner
     var refreshTrigger by remember { mutableStateOf(false) }
 
     // Refrescar los permisos cuando el usuario vuelve de los Ajustes de Android
@@ -48,8 +49,8 @@ fun PermissionsScreen(onBack: () -> Unit) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) refreshTrigger = !refreshTrigger
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
     }
 
     val permissions = remember(refreshTrigger) {
