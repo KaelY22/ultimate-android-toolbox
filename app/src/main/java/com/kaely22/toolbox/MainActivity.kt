@@ -35,6 +35,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.kaely22.toolbox.ui.AppDetailScreen
 import com.kaely22.toolbox.ui.AppManagerScreen
 import com.kaely22.toolbox.ui.SystemActionsScreen
 import com.kaely22.toolbox.ui.TerminalScreen
@@ -80,12 +81,8 @@ fun MainAppScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("Toolbox Pro", fontWeight = FontWeight.Bold) },
-                actions = {
-                    IconButton(onClick = onToggleTheme) {
-                        Icon(if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode, "Tema")
-                    }
-                }
+                title = { Text("Toolbox Pro", fontWeight = FontWeight.Bold) }
+                // EL BOTÓN DE TEMA HA SIDO ELIMINADO DE AQUÍ
             )
         },
         bottomBar = {
@@ -112,9 +109,13 @@ fun MainAppScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
         NavHost(navController = navController, startDestination = "home", modifier = Modifier.padding(padding)) {
             composable("home") { HomeScreen(navController) }
             composable("tools") { ToolsScreen(navController) }
-            composable("settings") { SettingsScreen() }
+            composable("settings") { SettingsScreen(isDarkTheme, onToggleTheme) } // Tema pasado a Ajustes
             composable("terminal") { TerminalScreen(onBack = { navController.popBackStack() }) }
-            composable("app_manager") { AppManagerScreen(onBack = { navController.popBackStack() }) }
+            composable("app_manager") { AppManagerScreen(onBack = { navController.popBackStack() }, onNavigateToDetail = { pkg -> navController.navigate("app_detail/$pkg") }) }
+            composable("app_detail/{pkg}") { backStackEntry ->
+                val pkg = backStackEntry.arguments?.getString("pkg") ?: ""
+                AppDetailScreen(packageName = pkg, onBack = { navController.popBackStack() })
+            }
             composable("sys_actions") { SystemActionsScreen(onBack = { navController.popBackStack() }) }
         }
     }
@@ -245,11 +246,19 @@ fun ToolsScreen(navController: androidx.navigation.NavController) {
 }
 
 @Composable
-fun SettingsScreen() {
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Icon(Icons.Outlined.Construction, contentDescription = "Ajustes", modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
+fun SettingsScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Text("Ajustes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(16.dp))
-        Text("Ajustes en construcción", style = MaterialTheme.typography.titleLarge)
+        
+        // Aquí está el botón de tema que movimos
+        ElevatedCard(onClick = onToggleTheme, modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode, contentDescription = null)
+                Spacer(modifier = Modifier.width(16.dp))
+                Text("Cambiar a Tema ${if (isDarkTheme) "Claro" else "Oscuro"}")
+            }
+        }
     }
 }
 
