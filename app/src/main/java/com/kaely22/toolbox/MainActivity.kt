@@ -71,8 +71,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MainAppScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
     val navController = rememberNavController()
-    
-    // Rutas de navegación
     val items = listOf(
         Triple("Inicio", Icons.Outlined.Home, "home"),
         Triple("Herramientas", Icons.Outlined.Build, "tools"),
@@ -126,12 +124,9 @@ fun MainAppScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
 fun HomeScreen(navController: androidx.navigation.NavController) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
-    
-    // Verificamos si Shizuku está listo
     val isShizukuReady = remember { ShizukuHelper.isReady() }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(16.dp)) {
-        
         if (!isShizukuReady) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
@@ -148,17 +143,10 @@ fun HomeScreen(navController: androidx.navigation.NavController) {
         Text("Accesos Rápidos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Accesos directos a los nuevos módulos
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            CompactToolItem(ToolItem("Terminal", "Comandos shell con Shizuku", Icons.Filled.Terminal, false)) {
-                navController.navigate("terminal")
-            }
-            CompactToolItem(ToolItem("Gestor de Apps", "Matar procesos de fondo", Icons.Filled.Apps, false)) {
-                navController.navigate("app_manager")
-            }
-            CompactToolItem(ToolItem("Acciones de Sistema", "Reiniciar, Apagar, Recovery", Icons.Filled.PowerSettingsNew, false)) {
-                navController.navigate("sys_actions")
-            }
+            CompactToolItem(ToolItem("Terminal", "Comandos shell con Shizuku", Icons.Filled.Terminal, false)) { navController.navigate("terminal") }
+            CompactToolItem(ToolItem("Gestor de Apps Pro", "Buscar, congelar, cerrar y desinstalar", Icons.Filled.Apps, false)) { navController.navigate("app_manager") }
+            CompactToolItem(ToolItem("Acciones de Sistema", "Reiniciar, Apagar, Recovery", Icons.Filled.PowerSettingsNew, false)) { navController.navigate("sys_actions") }
         }
     }
 }
@@ -245,13 +233,12 @@ fun CompactToolItem(tool: ToolItem, onClick: () -> Unit) {
 
 @Composable
 fun ToolsScreen(navController: androidx.navigation.NavController) {
-    // Aquí podrías agregar más herramientas después
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Text("Todas las Herramientas", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(16.dp))
         CompactToolItem(ToolItem("Terminal", "Comandos shell", Icons.Filled.Terminal, false)) { navController.navigate("terminal") }
         Spacer(modifier = Modifier.height(8.dp))
-        CompactToolItem(ToolItem("Gestor de Apps", "Matar procesos", Icons.Filled.Apps, false)) { navController.navigate("app_manager") }
+        CompactToolItem(ToolItem("Gestor de Apps Pro", "Congelar, cerrar, desinstalar", Icons.Filled.Apps, false)) { navController.navigate("app_manager") }
         Spacer(modifier = Modifier.height(8.dp))
         CompactToolItem(ToolItem("Acciones de Sistema", "Reboot & Power", Icons.Filled.PowerSettingsNew, false)) { navController.navigate("sys_actions") }
     }

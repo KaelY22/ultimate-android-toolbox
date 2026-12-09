@@ -3,6 +3,7 @@
 
     <!-- Permisos de Shizuku (siempre se solicitan en tiempo de ejecución) -->
     <uses-permission android:name="moe.shizuku.manager.permission.API" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <application
         android:allowBackup="true"
