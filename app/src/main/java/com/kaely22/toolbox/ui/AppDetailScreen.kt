@@ -1,9 +1,7 @@
 package com.kaely22.toolbox.ui
 
-import android.app.usage.StorageStatsManager
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.os.storage.StorageManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -53,42 +51,33 @@ fun AppDetailScreen(packageName: String, onBack: () -> Unit) {
                 var apkSize = 0L
                 var dataSize = 0L
                 var cacheSize = 0L
+                var externalSize = 0L
                 var totalSize = 0L
-                var usedFallback = false
 
-                try {
-                    val storageStatsManager = context.getSystemService(Context.STORAGE_STATS_SERVICE) as StorageStatsManager
-                    val uuid = StorageManager.UUID_DEFAULT
-                    val stats = storageStatsManager.queryStatsForPackage(uuid, packageName, android.os.Process.myUserHandle())
-                    
-                    apkSize = stats.appBytes
-                    dataSize = stats.dataBytes
-                    cacheSize = stats.cacheBytes
-                    totalSize = apkSize + dataSize + cacheSize + stats.externalDataBytes + stats.externalCacheBytes
-                } catch (e: Exception) {
-                    // Fallback a Dumpsys
-                    usedFallback = true
+                if (ShizukuHelper.isReady()) {
                     val dumpsysStats = ShizukuHelper.getAppStatsFromDumpsys(packageName)
                     apkSize = dumpsysStats["app"] ?: 0L
                     dataSize = dumpsysStats["data"] ?: 0L
                     cacheSize = dumpsysStats["cache"] ?: 0L
+                    externalSize = dumpsysStats["external"] ?: 0L
                     totalSize = dumpsysStats["total"] ?: 0L
                 }
 
-                // Si dumpsys también falló, usamos el tamaño del archivo APK físico
                 if (apkSize == 0L) apkSize = File(appInfo.sourceDir).length()
+                if (totalSize == 0L) totalSize = apkSize
 
                 val list = listOf(
                     "Nombre" to pm.getApplicationLabel(appInfo).toString(),
                     "Paquete" to packageName,
                     "Versión" to (pkgInfo.versionName ?: "Desconocida"),
                     "Código de versión" to pkgInfo.longVersionCode.toString(),
-                    "--- ALMACENAMIENTO ---" to "---",
+                    "--- ALMACENAMIENTO (COMO AJUSTES) ---" to "---",
                     "Tamaño APK" to formatSize(apkSize),
                     "Datos Internos" to formatSize(dataSize),
                     "Caché Interna" to formatSize(cacheSize),
-                    "Tamaño Total (con Ext)" to formatSize(totalSize),
-                    "Método de lectura" to if (usedFallback) "Shizuku (dumpsys)" else "API Android",
+                    "Tamaño Total Interno" to formatSize(totalSize),
+                    "--- OTROS DATOS ---" to "---",
+                    "Datos Externos (SD)" to formatSize(externalSize),
                     "--- INFORMACIÓN DEL SISTEMA ---" to "---",
                     "Instalada el" to dateFormat.format(Date(pkgInfo.firstInstallTime)),
                     "Actualizada el" to dateFormat.format(Date(pkgInfo.lastUpdateTime)),

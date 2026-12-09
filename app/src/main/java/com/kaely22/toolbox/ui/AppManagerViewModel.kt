@@ -3,7 +3,6 @@ package com.kaely22.toolbox.ui
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.os.storage.StorageManager
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,8 +55,6 @@ class AppManagerViewModel : ViewModel() {
         viewModelScope.launch {
             isLoading.value = true
             withContext(Dispatchers.IO) {
-                if (ShizukuHelper.isReady()) ShizukuHelper.grantUsageStats(context.packageName)
-
                 val conf = ConfigManager.loadConfig(context)
                 config.value = conf
 
@@ -71,19 +68,19 @@ class AppManagerViewModel : ViewModel() {
                 frozenApps.addAll(conf.frozenApps)
 
                 val pm = context.packageManager
-                val uuid = StorageManager.UUID_DEFAULT
-                val storageStatsManager = context.getSystemService(Context.STORAGE_STATS_SERVICE) as android.app.usage.StorageStatsManager
 
                 val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA).map {
                     var totalSize = 0L
-                    try {
-                        val stats = storageStatsManager.queryStatsForPackage(uuid, it.packageName, android.os.Process.myUserHandle())
-                        totalSize = stats.appBytes + stats.dataBytes + stats.cacheBytes + stats.externalDataBytes + stats.externalCacheBytes
-                    } catch (e: Exception) {
-                        // Fallback a Dumpsys
+                    
+                    // Usamos exclusivamente Shizuku (dumpsys) porque es el único que no falla
+                    if (ShizukuHelper.isReady()) {
                         val dumpsysStats = ShizukuHelper.getAppStatsFromDumpsys(it.packageName)
                         totalSize = dumpsysStats["total"] ?: 0L
-                        if (totalSize == 0L) totalSize = File(it.sourceDir).length()
+                    }
+                    
+                    // Si falla Shizuku, al menos mostramos el APK
+                    if (totalSize == 0L) {
+                        totalSize = File(it.sourceDir).length()
                     }
 
                     AppModel(
