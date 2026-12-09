@@ -29,16 +29,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.kaely22.toolbox.ui.AppDetailScreen
-import com.kaely22.toolbox.ui.AppManagerScreen
-import com.kaely22.toolbox.ui.SystemActionsScreen
-import com.kaely22.toolbox.ui.TerminalScreen
+import com.kaely22.toolbox.ui.*
 import com.kaely22.toolbox.utils.ShizukuHelper
 import java.util.Locale
 
@@ -72,6 +70,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MainAppScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
     val navController = rememberNavController()
+    // Instanciamos el ViewModel aquí para que sobreviva a los cambios de pestaña
+    val appManagerViewModel: AppManagerViewModel = viewModel()
+
     val items = listOf(
         Triple("Inicio", Icons.Outlined.Home, "home"),
         Triple("Herramientas", Icons.Outlined.Build, "tools"),
@@ -79,12 +80,6 @@ fun MainAppScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
     )
 
     Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text("Toolbox Pro", fontWeight = FontWeight.Bold) }
-                // EL BOTÓN DE TEMA HA SIDO ELIMINADO DE AQUÍ
-            )
-        },
         bottomBar = {
             NavigationBar {
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -95,10 +90,11 @@ fun MainAppScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
                         label = { Text(title) },
                         selected = currentDestination?.hierarchy?.any { it.route == route } == true,
                         onClick = {
+                            // CORRECCIÓN DE NAVEGACIÓN: restoreState = false para que siempre vaya a la raíz
                             navController.navigate(route) {
                                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
-                                restoreState = true
+                                restoreState = false 
                             }
                         }
                     )
@@ -109,9 +105,15 @@ fun MainAppScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
         NavHost(navController = navController, startDestination = "home", modifier = Modifier.padding(padding)) {
             composable("home") { HomeScreen(navController) }
             composable("tools") { ToolsScreen(navController) }
-            composable("settings") { SettingsScreen(isDarkTheme, onToggleTheme) } // Tema pasado a Ajustes
+            composable("settings") { SettingsScreen(isDarkTheme, onToggleTheme) }
             composable("terminal") { TerminalScreen(onBack = { navController.popBackStack() }) }
-            composable("app_manager") { AppManagerScreen(onBack = { navController.popBackStack() }, onNavigateToDetail = { pkg -> navController.navigate("app_detail/$pkg") }) }
+            composable("app_manager") { 
+                AppManagerScreen(
+                    viewModel = appManagerViewModel, // Pasamos el ViewModel
+                    onBack = { navController.popBackStack() }, 
+                    onNavigateToDetail = { pkg -> navController.navigate("app_detail/$pkg") }
+                ) 
+            }
             composable("app_detail/{pkg}") { backStackEntry ->
                 val pkg = backStackEntry.arguments?.getString("pkg") ?: ""
                 AppDetailScreen(packageName = pkg, onBack = { navController.popBackStack() })
@@ -121,33 +123,42 @@ fun MainAppScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(navController: androidx.navigation.NavController) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
     val isShizukuReady = remember { ShizukuHelper.isReady() }
 
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(16.dp)) {
-        if (!isShizukuReady) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
-            ) {
-                Text("Shizuku no está activo. Los módulos avanzados fallarán.", modifier = Modifier.padding(16.dp))
-            }
+    Scaffold(
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text("Toolbox", fontWeight = FontWeight.Bold) }
+            )
         }
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(scrollState).padding(16.dp)) {
+            if (!isShizukuReady) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
+                ) {
+                    Text("Shizuku no está activo. Los módulos avanzados fallarán.", modifier = Modifier.padding(16.dp))
+                }
+            }
 
-        Text("Información Detallada", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(12.dp))
-        DetailedDeviceInfo(context)
-        Spacer(modifier = Modifier.height(24.dp))
-        Text("Accesos Rápidos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(12.dp))
+            Text("Información Detallada", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(12.dp))
+            DetailedDeviceInfo(context)
+            Spacer(modifier = Modifier.height(24.dp))
+            Text("Accesos Rápidos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(12.dp))
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            CompactToolItem(ToolItem("Terminal", "Comandos shell con Shizuku", Icons.Filled.Terminal, false)) { navController.navigate("terminal") }
-            CompactToolItem(ToolItem("Gestor de Apps Pro", "Buscar, congelar, cerrar y desinstalar", Icons.Filled.Apps, false)) { navController.navigate("app_manager") }
-            CompactToolItem(ToolItem("Acciones de Sistema", "Reiniciar, Apagar, Recovery", Icons.Filled.PowerSettingsNew, false)) { navController.navigate("sys_actions") }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CompactToolItem(ToolItem("Terminal", "Comandos shell con Shizuku", Icons.Filled.Terminal, false)) { navController.navigate("terminal") }
+                CompactToolItem(ToolItem("Gestor de Apps", "Buscar, congelar, cerrar y desinstalar", Icons.Filled.Apps, false)) { navController.navigate("app_manager") }
+                CompactToolItem(ToolItem("Acciones de Sistema", "Reiniciar, Apagar, Recovery", Icons.Filled.PowerSettingsNew, false)) { navController.navigate("sys_actions") }
+            }
         }
     }
 }
@@ -232,31 +243,35 @@ fun CompactToolItem(tool: ToolItem, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolsScreen(navController: androidx.navigation.NavController) {
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Todas las Herramientas", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(16.dp))
-        CompactToolItem(ToolItem("Terminal", "Comandos shell", Icons.Filled.Terminal, false)) { navController.navigate("terminal") }
-        Spacer(modifier = Modifier.height(8.dp))
-        CompactToolItem(ToolItem("Gestor de Apps Pro", "Congelar, cerrar, desinstalar", Icons.Filled.Apps, false)) { navController.navigate("app_manager") }
-        Spacer(modifier = Modifier.height(8.dp))
-        CompactToolItem(ToolItem("Acciones de Sistema", "Reboot & Power", Icons.Filled.PowerSettingsNew, false)) { navController.navigate("sys_actions") }
+    Scaffold(
+        topBar = { CenterAlignedTopAppBar(title = { Text("Herramientas", fontWeight = FontWeight.Bold) }) }
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+            CompactToolItem(ToolItem("Terminal", "Comandos shell", Icons.Filled.Terminal, false)) { navController.navigate("terminal") }
+            Spacer(modifier = Modifier.height(8.dp))
+            CompactToolItem(ToolItem("Gestor de Apps", "Congelar, cerrar, desinstalar", Icons.Filled.Apps, false)) { navController.navigate("app_manager") }
+            Spacer(modifier = Modifier.height(8.dp))
+            CompactToolItem(ToolItem("Acciones de Sistema", "Reboot & Power", Icons.Filled.PowerSettingsNew, false)) { navController.navigate("sys_actions") }
+        }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Ajustes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(16.dp))
-        
-        // Aquí está el botón de tema que movimos
-        ElevatedCard(onClick = onToggleTheme, modifier = Modifier.fillMaxWidth()) {
-            Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode, contentDescription = null)
-                Spacer(modifier = Modifier.width(16.dp))
-                Text("Cambiar a Tema ${if (isDarkTheme) "Claro" else "Oscuro"}")
+    Scaffold(
+        topBar = { CenterAlignedTopAppBar(title = { Text("Ajustes", fontWeight = FontWeight.Bold) }) }
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+            ElevatedCard(onClick = onToggleTheme, modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode, contentDescription = null)
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Text("Cambiar a Tema ${if (isDarkTheme) "Claro" else "Oscuro"}")
+                }
             }
         }
     }

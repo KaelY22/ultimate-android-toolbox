@@ -19,9 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -29,12 +29,14 @@ import com.kaely22.toolbox.utils.ShizukuHelper
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppManagerScreen(onBack: () -> Unit, onNavigateToDetail: (String) -> Unit) {
+fun AppManagerScreen(
+    viewModel: AppManagerViewModel,
+    onBack: () -> Unit, 
+    onNavigateToDetail: (String) -> Unit
+) {
     val context = LocalContext.current
-    val viewModel: AppManagerViewModel = viewModel()
     var selectedTab by remember { mutableIntStateOf(0) }
     
-    // Estados para diálogos
     var showCreateCategoryDialog by remember { mutableStateOf(false) }
     var showAddToCategoryDialog by remember { mutableStateOf<String?>(null) }
 
@@ -43,10 +45,14 @@ fun AppManagerScreen(onBack: () -> Unit, onNavigateToDetail: (String) -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Gestor de Apps Pro") },
+                title = { Text("Gestor de Apps") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Volver") } },
                 actions = {
-                    if (selectedTab == 1) { // Menú 3 puntos de la pestaña Freezer
+                    // Botón de recargar
+                    IconButton(onClick = { viewModel.loadData(context, forceRefresh = true) }) {
+                        Icon(Icons.Filled.Refresh, "Recargar")
+                    }
+                    if (selectedTab == 1) {
                         IconButton(onClick = { showCreateCategoryDialog = true }) {
                             Icon(Icons.Filled.Add, "Nueva Categoría")
                         }
@@ -73,7 +79,6 @@ fun AppManagerScreen(onBack: () -> Unit, onNavigateToDetail: (String) -> Unit) {
         }
     }
 
-    // Diálogo para crear categoría
     if (showCreateCategoryDialog) {
         var catName by remember { mutableStateOf("") }
         AlertDialog(
@@ -89,7 +94,6 @@ fun AppManagerScreen(onBack: () -> Unit, onNavigateToDetail: (String) -> Unit) {
         )
     }
 
-    // Diálogo para añadir a categoría
     if (showAddToCategoryDialog != null) {
         val pkg = showAddToCategoryDialog!!
         val categories = viewModel.config.value.freezerCategories.keys.toList()
@@ -116,14 +120,14 @@ fun AppManagerScreen(onBack: () -> Unit, onNavigateToDetail: (String) -> Unit) {
     }
 }
 
-// --- PESTAÑA 1: LISTA GENERAL ---
 @Composable
 fun AppListTab(viewModel: AppManagerViewModel, onNavigateToDetail: (String) -> Unit, onAddToCategoryClick: (String) -> Unit) {
-    val context = LocalContext.current
-    var query by remember { mutableStateOf("") }
-    var filterMode by remember { mutableStateOf(0) } // 0=Todas, 1=Usuario, 2=Sistema
-    var sortMode by remember { mutableStateOf(0) } // 0=Nombre, 1=Tamaño
     var showSortMenu by remember { mutableStateOf(false) }
+
+    // Usamos los estados del ViewModel para que persistan
+    val query = viewModel.searchQuery.value
+    val filterMode = viewModel.filterMode.value
+    val sortMode = viewModel.sortMode.value
 
     val filteredApps = viewModel.allApps.filter {
         val matchesQuery = it.appName.contains(query, true) || it.packageName.contains(query, true)
@@ -134,16 +138,16 @@ fun AppListTab(viewModel: AppManagerViewModel, onNavigateToDetail: (String) -> U
         }
         matchesQuery && matchesFilter
     }.let {
-        if (sortMode == 1) it.sortedByDescending { app -> app.apkSizeMb }
+        if (sortMode == 1) it.sortedByDescending { app -> app.totalSizeMb }
         else it.sortedBy { app -> app.appName.lowercase() }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                value = query, onValueChange = { query = it },
+                value = query, onValueChange = { viewModel.searchQuery.value = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("Buscar...") },
+                placeholder = { Text("Buscar aplicación...") },
                 leadingIcon = { Icon(Icons.Filled.Search, null) },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp)
@@ -152,44 +156,62 @@ fun AppListTab(viewModel: AppManagerViewModel, onNavigateToDetail: (String) -> U
             Box {
                 IconButton(onClick = { showSortMenu = true }) { Icon(Icons.Filled.FilterList, "Filtros") }
                 DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                    DropdownMenuItem(text = { Text("Todas") }, onClick = { filterMode = 0; showSortMenu = false })
-                    DropdownMenuItem(text = { Text("Solo Usuario") }, onClick = { filterMode = 1; showSortMenu = false })
-                    DropdownMenuItem(text = { Text("Solo Sistema") }, onClick = { filterMode = 2; showSortMenu = false })
+                    DropdownMenuItem(text = { Text("Todas") }, onClick = { viewModel.filterMode.intValue = 0; showSortMenu = false })
+                    DropdownMenuItem(text = { Text("Solo Usuario") }, onClick = { viewModel.filterMode.intValue = 1; showSortMenu = false })
+                    DropdownMenuItem(text = { Text("Solo Sistema") }, onClick = { viewModel.filterMode.intValue = 2; showSortMenu = false })
                     HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Ordenar por Nombre") }, onClick = { sortMode = 0; showSortMenu = false })
-                    DropdownMenuItem(text = { Text("Ordenar por Tamaño") }, onClick = { sortMode = 1; showSortMenu = false })
+                    DropdownMenuItem(text = { Text("Ordenar por Nombre") }, onClick = { viewModel.sortMode.intValue = 0; showSortMenu = false })
+                    DropdownMenuItem(text = { Text("Ordenar por Tamaño") }, onClick = { viewModel.sortMode.intValue = 1; showSortMenu = false })
                 }
             }
         }
 
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             items(filteredApps, key = { it.packageName }) { app ->
                 val isFrozen = viewModel.frozenApps.contains(app.packageName)
-                AppListRow(app, isFrozen, onNavigateToDetail, onAddToCategoryClick, viewModel)
-                HorizontalDivider()
+                AppCard(app, isFrozen, onNavigateToDetail, onAddToCategoryClick, viewModel)
             }
         }
     }
 }
 
 @Composable
-fun AppListRow(app: AppModel, isFrozen: Boolean, onDetail: (String) -> Unit, onAddCat: (String) -> Unit, viewModel: AppManagerViewModel) {
+fun AppCard(app: AppModel, isFrozen: Boolean, onDetail: (String) -> Unit, onAddCat: (String) -> Unit, viewModel: AppManagerViewModel) {
     val context = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
 
-    ListItem(
-        headlineContent = { Text(app.appName, fontWeight = FontWeight.Bold) },
-        supportingContent = { Text("${app.packageName} (${app.apkSizeMb} MB)", style = MaterialTheme.typography.bodySmall) },
-        leadingContent = {
+    ElevatedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Icono
             if (app.bitmapIcon != null) {
                 Image(
                     bitmap = app.bitmapIcon.asImageBitmap(), contentDescription = null,
                     modifier = Modifier.size(48.dp),
                     colorFilter = if (isFrozen) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) else null
                 )
-            } else Icon(Icons.Filled.Android, null)
-        },
-        trailingContent = {
+            } else {
+                Icon(Icons.Filled.Android, null, modifier = Modifier.size(48.dp))
+            }
+            
+            Spacer(modifier = Modifier.width(16.dp))
+            
+            // Textos
+            Column(modifier = Modifier.weight(1f).clickable { onDetail(app.packageName) }) {
+                Text(app.appName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${app.totalSizeMb} MB", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+
+            // Botón de 3 puntos
             Box {
                 IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, "Opciones") }
                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
@@ -212,12 +234,10 @@ fun AppListRow(app: AppModel, isFrozen: Boolean, onDetail: (String) -> Unit, onA
                     )
                 }
             }
-        },
-        modifier = Modifier.clickable { onDetail(app.packageName) }
-    )
+        }
+    }
 }
 
-// --- PESTAÑA 2: FREEZER ---
 @Composable
 fun FreezerTab(viewModel: AppManagerViewModel) {
     val context = LocalContext.current
@@ -231,7 +251,11 @@ fun FreezerTab(viewModel: AppManagerViewModel) {
             val catApps = categories[catName] ?: emptyList()
             var showCatMenu by remember { mutableStateOf(false) }
             
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(catName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -249,34 +273,51 @@ fun FreezerTab(viewModel: AppManagerViewModel) {
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     
                     if (catApps.isEmpty()) {
                         Text("Vacío. Añade apps desde la pestaña principal.", style = MaterialTheme.typography.bodySmall)
                     } else {
+                        // Grid de 4 columnas con nombres debajo
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(4), // 4 columnas de mini-cuadros
-                            modifier = Modifier.heightIn(max = 300.dp), // Altura máxima para evitar errores de scroll
+                            columns = GridCells.Fixed(4),
+                            modifier = Modifier.heightIn(max = 400.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             items(catApps) { pkg ->
                                 val appInfo = viewModel.allApps.find { it.packageName == pkg }
                                 val isFrozen = viewModel.frozenApps.contains(pkg)
                                 if (appInfo != null) {
-                                    Card(
-                                        modifier = Modifier.aspectRatio(1f).clickable { viewModel.toggleFreeze(context, pkg, !isFrozen) },
-                                        colors = CardDefaults.cardColors(containerColor = if (isFrozen) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.clickable { viewModel.toggleFreeze(context, pkg, !isFrozen) }
                                     ) {
-                                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                            if (appInfo.bitmapIcon != null) {
-                                                Image(
-                                                    bitmap = appInfo.bitmapIcon.asImageBitmap(), contentDescription = appInfo.appName,
-                                                    modifier = Modifier.size(32.dp),
-                                                    colorFilter = if (isFrozen) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) else null
-                                                )
+                                        Card(
+                                            modifier = Modifier.size(56.dp),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = CardDefaults.cardColors(
+                                                containerColor = if (isFrozen) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+                                            )
+                                        ) {
+                                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                if (appInfo.bitmapIcon != null) {
+                                                    Image(
+                                                        bitmap = appInfo.bitmapIcon.asImageBitmap(), contentDescription = appInfo.appName,
+                                                        modifier = Modifier.size(36.dp),
+                                                        colorFilter = if (isFrozen) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) else null
+                                                    )
+                                                }
                                             }
                                         }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            appInfo.appName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center
+                                        )
                                     }
                                 }
                             }

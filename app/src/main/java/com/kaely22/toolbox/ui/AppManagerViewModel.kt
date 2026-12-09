@@ -1,8 +1,12 @@
 package com.kaely22.toolbox.ui
 
+import android.app.usage.StorageStatsManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.os.Environment
+import android.os.storage.StorageManager
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.graphics.drawable.toBitmap
@@ -15,12 +19,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 data class AppModel(
     val packageName: String,
     val appName: String,
     val isSystem: Boolean,
-    val apkSizeMb: Long,
+    val totalSizeMb: Long,
     val bitmapIcon: android.graphics.Bitmap?
 )
 
@@ -30,14 +35,20 @@ class AppManagerViewModel : ViewModel() {
     var config = mutableStateOf(GlobalConfig())
     var isLoading = mutableStateOf(true)
 
-    fun loadData(context: Context) {
+    // Estados persistentes para la UI
+    var searchQuery = mutableStateOf("")
+    var filterMode = mutableIntStateOf(0) // 0=Todas, 1=Usuario, 2=Sistema
+    var sortMode = mutableIntStateOf(0) // 0=Nombre, 1=Tamaño
+
+    fun loadData(context: Context, forceRefresh: Boolean = false) {
+        if (!forceRefresh && allApps.isNotEmpty()) return // Usar caché si ya está cargado
+
         viewModelScope.launch {
             isLoading.value = true
             withContext(Dispatchers.IO) {
                 val conf = ConfigManager.loadConfig(context)
                 config.value = conf
 
-                // Sincronizar congelados reales con Shizuku
                 if (ShizukuHelper.isReady()) {
                     val disabled = ShizukuHelper.getDisabledApps()
                     conf.frozenApps.clear()
@@ -48,14 +59,28 @@ class AppManagerViewModel : ViewModel() {
                 frozenApps.addAll(conf.frozenApps)
 
                 val pm = context.packageManager
+                val storageManager = context.getSystemService(Context.STORAGE_SERVICE) as StorageManager
+                val storageStatsManager = context.getSystemService(Context.STORAGE_STATS_SERVICE) as StorageStatsManager
+                val uuid = StorageManager.UUID_DEFAULT
+
                 val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA).map {
-                    val apkPath = it.sourceDir
-                    val size = File(apkPath).length() / (1024 * 1024)
+                    var totalSize = 0L
+                    try {
+                        // Intentar obtener el tamaño total (APK + Data + Cache)
+                        val stats = storageStatsManager.queryStatsForPackage(uuid, it.packageName, android.os.Process.myUserHandle())
+                        totalSize = stats.appBytes + stats.dataBytes + stats.cacheBytes
+                    } catch (e: Exception) {
+                        // Fallback al tamaño del APK si no hay permiso de uso
+                        totalSize = File(it.sourceDir).length()
+                    }
+                    
+                    val sizeMb = totalSize / (1024 * 1024)
+
                     AppModel(
                         packageName = it.packageName,
                         appName = pm.getApplicationLabel(it).toString(),
                         isSystem = (it.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
-                        apkSizeMb = size,
+                        totalSizeMb = sizeMb,
                         bitmapIcon = try { pm.getApplicationIcon(it).toBitmap(96, 96) } catch (e: Exception) { null }
                     )
                 }
@@ -84,7 +109,7 @@ class AppManagerViewModel : ViewModel() {
         val list = conf.freezerCategories.getOrPut(category) { mutableListOf() }
         if (!list.contains(pkg)) list.add(pkg)
         ConfigManager.saveConfig(context, conf)
-        config.value = conf.copy() // Trigger recomposition
+        config.value = conf.copy()
     }
 
     fun createCategory(context: Context, name: String) {
