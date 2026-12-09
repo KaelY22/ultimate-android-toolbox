@@ -2,6 +2,7 @@ package com.kaely22.toolbox
 
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -17,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import rikka.shizuku.Shizuku
@@ -30,7 +32,7 @@ fun ToolboxTheme(
 ) {
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = androidx.compose.ui.platform.LocalContext.current
+            val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
         darkTheme -> darkColorScheme()
@@ -48,7 +50,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            // CORRECCIÓN: Evaluamos el tema del sistema ANTES de guardarlo en memoria
             val systemTheme = isSystemInDarkTheme()
             var isDarkTheme by remember { mutableStateOf(systemTheme) }
 
@@ -82,7 +83,19 @@ fun ToolboxHomeScreen(
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit
 ) {
+    val context = LocalContext.current
     var hasShizukuPermission by remember { mutableStateOf(false) }
+
+    // Verificar si ya tenemos el permiso al abrir la app
+    LaunchedEffect(Unit) {
+        try {
+            if (Shizuku.pingBinder()) {
+                hasShizukuPermission = Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+        } catch (e: Exception) {
+            // Shizuku no está corriendo, ignoramos
+        }
+    }
 
     val permissionListener = remember {
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
@@ -97,7 +110,6 @@ fun ToolboxHomeScreen(
         onDispose { Shizuku.removeRequestPermissionResultListener(permissionListener) }
     }
 
-    // CORRECCIÓN: Cambiados todos a Icons.Filled para que coincidan con el import
     val tools = listOf(
         ToolItem("Shizuku", if(hasShizukuPermission) "Conectado" else "Desconectado", Icons.Filled.Terminal),
         ToolItem("Limpieza", "Liberar espacio", Icons.Filled.CleaningServices),
@@ -143,7 +155,7 @@ fun ToolboxHomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Warning, // CORREGIDO
+                            imageVector = Icons.Filled.Warning,
                             contentDescription = "Alerta",
                             tint = MaterialTheme.colorScheme.onErrorContainer
                         )
@@ -155,13 +167,28 @@ fun ToolboxHomeScreen(
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
                             Text(
-                                "Toca para otorgar permisos avanzados",
+                                "Toca para otorgar permisos",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
                         }
                         Button(
-                            onClick = { if (!Shizuku.isPreV11()) Shizuku.requestPermission(1) },
+                            onClick = { 
+                                if (Shizuku.isPreV11()) {
+                                    Toast.makeText(context, "Versión de Shizuku no soportada", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
+                                try {
+                                    // Verificamos si Shizuku está corriendo antes de pedir permiso
+                                    if (Shizuku.pingBinder()) {
+                                        Shizuku.requestPermission(1)
+                                    } else {
+                                        Toast.makeText(context, "Shizuku no está activo. Abre la app Shizuku primero.", Toast.LENGTH_LONG).show()
+                                    }
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Error al conectar con Shizuku", Toast.LENGTH_SHORT).show()
+                                }
+                            },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.error,
                                 contentColor = MaterialTheme.colorScheme.onError
