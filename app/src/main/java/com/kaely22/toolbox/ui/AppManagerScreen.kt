@@ -2,13 +2,15 @@ package com.kaely22.toolbox.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -16,6 +18,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
@@ -24,7 +28,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kaely22.toolbox.utils.ShizukuHelper
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,14 +69,15 @@ fun AppManagerScreen(
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Freezer") })
             }
 
-            if (viewModel.isLoading.value) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            } else {
-                if (selectedTab == 0) {
-                    AppListTab(viewModel, onNavigateToDetail, onAddToCategoryClick = { pkg -> showAddToCategoryDialog = pkg })
+            // El Freezer ya no depende del isLoading general para mostrarse
+            if (selectedTab == 0) {
+                if (viewModel.isLoading.value) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 } else {
-                    FreezerTab(viewModel)
+                    AppListTab(viewModel, onNavigateToDetail, onAddToCategoryClick = { pkg -> showAddToCategoryDialog = pkg })
                 }
+            } else {
+                FreezerTab(viewModel)
             }
         }
     }
@@ -136,7 +140,7 @@ fun AppListTab(viewModel: AppManagerViewModel, onNavigateToDetail: (String) -> U
         }
         matchesQuery && matchesFilter
     }.let {
-        if (sortMode == 1) it.sortedByDescending { app -> app.totalSizeBytes } // Ordenamos por bytes reales
+        if (sortMode == 1) it.sortedByDescending { app -> app.totalSizeBytes }
         else it.sortedBy { app -> app.appName.lowercase() }
     }
 
@@ -179,32 +183,25 @@ fun AppCard(app: AppModel, isFrozen: Boolean, onDetail: (String) -> Unit, onAddC
     var showMenu by remember { mutableStateOf(false) }
 
     ElevatedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (app.bitmapIcon != null) {
                 Image(
                     bitmap = app.bitmapIcon.asImageBitmap(), contentDescription = null,
                     modifier = Modifier.size(48.dp),
                     colorFilter = if (isFrozen) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) else null
                 )
-            } else {
-                Icon(Icons.Filled.Android, null, modifier = Modifier.size(48.dp))
-            }
+            } else Icon(Icons.Filled.Android, null, modifier = Modifier.size(48.dp))
             
             Spacer(modifier = Modifier.width(16.dp))
             
             Column(modifier = Modifier.weight(1f).clickable { onDetail(app.packageName) }) {
                 Text(app.appName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(app.sizeText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) // Usamos el texto formateado
+                Text(app.sizeText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
 
             Box {
@@ -246,6 +243,13 @@ fun FreezerTab(viewModel: AppManagerViewModel) {
             val catApps = categories[catName] ?: emptyList()
             var showCatMenu by remember { mutableStateOf(false) }
             
+            var showRenameDialog by remember { mutableStateOf(false) }
+            var showDeleteDialog by remember { mutableStateOf(false) }
+
+            // Mapear los paquetes a sus modelos de app y ORDENAR ALFABÉTICAMENTE
+            val sortedAppModels = catApps.mapNotNull { pkg -> viewModel.allApps.find { it.packageName == pkg } }
+                                        .sortedBy { it.appName.lowercase() }
+
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -265,6 +269,9 @@ fun FreezerTab(viewModel: AppManagerViewModel) {
                                     showCatMenu = false
                                     catApps.forEach { if (viewModel.frozenApps.contains(it)) viewModel.toggleFreeze(context, it, false) }
                                 })
+                                HorizontalDivider()
+                                DropdownMenuItem(text = { Text("Renombrar Categoría") }, onClick = { showCatMenu = false; showRenameDialog = true })
+                                DropdownMenuItem(text = { Text("Eliminar Categoría") }, onClick = { showCatMenu = false; showDeleteDialog = true })
                             }
                         }
                     }
@@ -273,22 +280,22 @@ fun FreezerTab(viewModel: AppManagerViewModel) {
                     if (catApps.isEmpty()) {
                         Text("Vacío. Añade apps desde la pestaña principal.", style = MaterialTheme.typography.bodySmall)
                     } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(4),
-                            modifier = Modifier.heightIn(max = 400.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        // GRID HORIZONTAL CON 2 FILAS FIJAS
+                        LazyHorizontalGrid(
+                            rows = GridCells.Fixed(2),
+                            modifier = Modifier.height(160.dp).fillMaxWidth(), // Altura fija para 2 filas
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(catApps) { pkg ->
-                                val appInfo = viewModel.allApps.find { it.packageName == pkg }
-                                val isFrozen = viewModel.frozenApps.contains(pkg)
-                                if (appInfo != null) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier.clickable { viewModel.toggleFreeze(context, pkg, !isFrozen) }
-                                    ) {
+                            items(sortedAppModels, key = { it.packageName }) { appInfo ->
+                                val isFrozen = viewModel.frozenApps.contains(appInfo.packageName)
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.width(72.dp) // Ancho fijo para mantener la forma
+                                ) {
+                                    Box {
                                         Card(
-                                            modifier = Modifier.size(56.dp),
+                                            modifier = Modifier.size(56.dp).clickable { viewModel.toggleFreeze(context, appInfo.packageName, !isFrozen) },
                                             shape = RoundedCornerShape(12.dp),
                                             colors = CardDefaults.cardColors(
                                                 containerColor = if (isFrozen) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
@@ -304,20 +311,58 @@ fun FreezerTab(viewModel: AppManagerViewModel) {
                                                 }
                                             }
                                         }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            appInfo.appName,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            textAlign = TextAlign.Center
+                                        // Botón para eliminar la app de la categoría
+                                        Icon(
+                                            imageVector = Icons.Filled.Cancel,
+                                            contentDescription = "Quitar",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .align(Alignment.TopEnd)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.surface)
+                                                .clickable { viewModel.removeAppFromCategory(context, catName, appInfo.packageName) }
                                         )
                                     }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        appInfo.appName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
                                 }
                             }
                         }
                     }
                 }
+            }
+
+            // Diálogos para renombrar y eliminar
+            if (showRenameDialog) {
+                var newName by remember { mutableStateOf(catName) }
+                AlertDialog(
+                    onDismissRequest = { showRenameDialog = false },
+                    title = { Text("Renombrar Categoría") },
+                    text = { OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text("Nuevo Nombre") }) },
+                    confirmButton = {
+                        TextButton(onClick = { viewModel.renameCategory(context, catName, newName); showRenameDialog = false }) { Text("Guardar") }
+                    },
+                    dismissButton = { TextButton(onClick = { showRenameDialog = false }) { Text("Cancelar") } }
+                )
+            }
+
+            if (showDeleteDialog) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteDialog = false },
+                    title = { Text("Eliminar Categoría") },
+                    text = { Text("¿Seguro que quieres eliminar la categoría '$catName'? Las apps no se borrarán, solo se quitarán de esta lista.") },
+                    confirmButton = {
+                        TextButton(onClick = { viewModel.deleteCategory(context, catName); showDeleteDialog = false }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
+                    },
+                    dismissButton = { TextButton(onClick = { showDeleteDialog = false }) { Text("Cancelar") } }
+                )
             }
         }
     }

@@ -50,6 +50,11 @@ class AppManagerViewModel : ViewModel() {
     }
 
     fun loadData(context: Context, forceRefresh: Boolean = false) {
+        // Cargamos la config instantáneamente para que el Freezer no espere
+        if (config.value.freezerCategories.isEmpty()) {
+            config.value = ConfigManager.loadConfig(context)
+        }
+
         if (!forceRefresh && allApps.isNotEmpty()) return
 
         viewModelScope.launch {
@@ -71,17 +76,11 @@ class AppManagerViewModel : ViewModel() {
 
                 val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA).map {
                     var totalSize = 0L
-                    
-                    // Usamos exclusivamente Shizuku (dumpsys) porque es el único que no falla
                     if (ShizukuHelper.isReady()) {
                         val dumpsysStats = ShizukuHelper.getAppStatsFromDumpsys(it.packageName)
                         totalSize = dumpsysStats["total"] ?: 0L
                     }
-                    
-                    // Si falla Shizuku, al menos mostramos el APK
-                    if (totalSize == 0L) {
-                        totalSize = File(it.sourceDir).length()
-                    }
+                    if (totalSize == 0L) totalSize = File(it.sourceDir).length()
 
                     AppModel(
                         packageName = it.packageName,
@@ -127,5 +126,31 @@ class AppManagerViewModel : ViewModel() {
             ConfigManager.saveConfig(context, conf)
             config.value = conf.copy()
         }
+    }
+
+    // NUEVAS FUNCIONES
+    fun renameCategory(context: Context, oldName: String, newName: String) {
+        if (newName.isBlank() || oldName == newName) return
+        val conf = config.value
+        val apps = conf.freezerCategories.remove(oldName)
+        if (apps != null) {
+            conf.freezerCategories[newName] = apps
+            ConfigManager.saveConfig(context, conf)
+            config.value = conf.copy()
+        }
+    }
+
+    fun deleteCategory(context: Context, name: String) {
+        val conf = config.value
+        conf.freezerCategories.remove(name)
+        ConfigManager.saveConfig(context, conf)
+        config.value = conf.copy()
+    }
+
+    fun removeAppFromCategory(context: Context, category: String, pkg: String) {
+        val conf = config.value
+        conf.freezerCategories[category]?.remove(pkg)
+        ConfigManager.saveConfig(context, conf)
+        config.value = conf.copy()
     }
 }
