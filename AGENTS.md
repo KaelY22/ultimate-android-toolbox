@@ -36,6 +36,18 @@ App Android **personal** (Kael) que concentra herramientas de sistema con Shizuk
 - Español en UI/commits. Código sin comentarios nuevos.
 - Sin dependencias nuevas si Compose/Gson/Shizuku ya resuelven.
 
+## ROADMAP (2026-12-17)
+
+El código actual es **borrador**: se reescribe completo, módulo por módulo, empezando por el gestor de apps. Cualquier código open source sirve como referencia (app personal, sin créditos).
+
+Módulos confirmados: gestor de apps (freezer, categorías, tamaños reales, force-stop, desinstalar, exportar APK) · AppOps/permisos por app · batería por app (`dumpsys batterystats`) · info de red · instalador de APK (intent-filter de instalador; abre ese módulo al abrir un `.apk`) · acceso rápido (QS tiles + widget).
+
+Descartados: backup, debloat, limpieza, pantalla, navegador de archivos, ADB (Shizuku ya lo da), logcat.
+
+Arquitectura objetivo: `ModuleRegistry` (una lista genera Home y NavHost) · `Shell` (único punto de Shizuku, timeout y resultado tipado) · `ShizukuState` (`StateFlow` + listeners binder/permiso) · `AppRepository` (un solo pase de datos, caché en memoria). UI grafito/esmeralda, dark-first, misma familia visual que morphe-auto.
+
+**Bug de tamaños (causa raíz)**: `StorageStatsManager` se quitó porque lanzaba `SecurityException` — el appop `PACKAGE_USAGE_STATS` nunca se concedía (`ShizukuHelper.grantUsageStats` existe pero nadie lo llama). Solución: auto-conceder el appop con Shizuku al arrancar y usar `queryStatsForPackage` (es lo que usa Ajustes); fallback a un solo `dumpsys diskstats` parseado.
+
 ## ESTADO (2026-12-15)
 
 - Migrado de la keystore pública (`release.keystore` con `password123`, alias `toolbox`) a la llave universal; el archivo se eliminó del repo y quedó en `.gitignore`.
