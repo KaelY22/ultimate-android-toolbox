@@ -6,15 +6,45 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Process
 import android.provider.Settings
-import androidx.compose.foundation.layout.*
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,14 +55,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
-import com.kaely22.toolbox.utils.ShizukuHelper
+import com.kaely22.toolbox.core.Shell
+import com.kaely22.toolbox.core.ShizukuState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 
-data class PermissionItem(
+private data class PermissionEntry(
     val title: String,
     val description: String,
     val icon: ImageVector,
-    val isGranted: Boolean,
+    val granted: Boolean,
     val onRequest: () -> Unit
 )
 
@@ -40,62 +74,83 @@ data class PermissionItem(
 @Composable
 fun PermissionsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    // Obtenemos el LifecycleOwner directamente del contexto
+    val scope = rememberCoroutineScope()
+    val shizukuReady by ShizukuState.ready.collectAsState()
     val lifecycleOwner = context as? LifecycleOwner
-    var refreshTrigger by remember { mutableStateOf(false) }
+    var tick by remember { mutableIntStateOf(0) }
 
-    // Refrescar los permisos cuando el usuario vuelve de los Ajustes de Android
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) refreshTrigger = !refreshTrigger
+            if (event == Lifecycle.Event.ON_RESUME) tick++
         }
         lifecycleOwner?.lifecycle?.addObserver(observer)
         onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
     }
 
-    val permissions = remember(refreshTrigger) {
-        listOf(
-            PermissionItem(
-                title = "Acceso de uso (Tamaño de apps)",
-                description = "Necesario para calcular el peso real de las apps.",
-                icon = Icons.Filled.Storage,
-                isGranted = hasUsageStatsPermission(context),
-                onRequest = {
-                    val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+    val usageGranted = remember(tick, shizukuReady) { hasUsageAccess(context) }
+    val filesGranted = remember(tick) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager() else true
+    }
+
+    val entries = listOf(
+        PermissionEntry(
+            title = "Shizuku",
+            description = "Motor de comandos privilegiados. Si no está activo, ábrelo y pide el permiso.",
+            icon = Icons.Filled.Terminal,
+            granted = shizukuReady,
+            onRequest = {
+                val alive = try { Shizuku.pingBinder() } catch (e: Throwable) { false }
+                if (alive) {
+                    ShizukuState.requestPermission()
+                } else {
+                    val launch = context.packageManager.getLaunchIntentForPackage("moe.shizuku.manager")
+                    if (launch != null) context.startActivity(launch)
+                    else Toast.makeText(context, "Shizuku no está instalado", Toast.LENGTH_SHORT).show()
+                }
+            }
+        ),
+        PermissionEntry(
+            title = "Acceso de uso",
+            description = "Cookie para leer tamaños reales de las apps (StorageStats).",
+            icon = Icons.Filled.Storage,
+            granted = usageGranted,
+            onRequest = {
+                if (shizukuReady) {
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            Shell.run("appops set ${context.packageName} GET_USAGE_STATS allow")
+                        }
+                        tick++
+                        Toast.makeText(
+                            context,
+                            if (res.ok && !res.out.contains("Exception")) "Concedido" else res.out.take(80),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                } else {
+                    context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                }
+            }
+        ),
+        PermissionEntry(
+            title = "Todos los archivos",
+            description = "Lectura amplia de almacenamiento externo.",
+            icon = Icons.Filled.Folder,
+            granted = filesGranted,
+            onRequest = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                    intent.data = Uri.parse("package:${context.packageName}")
                     context.startActivity(intent)
                 }
-            ),
-            PermissionItem(
-                title = "Todos los archivos",
-                description = "Necesario para leer datos externos y caché profunda.",
-                icon = Icons.Filled.Folder,
-                isGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager() else true,
-                onRequest = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
-                        intent.data = Uri.parse("package:${context.packageName}")
-                        context.startActivity(intent)
-                    }
-                }
-            ),
-            PermissionItem(
-                title = "Shizuku",
-                description = "El motor principal para comandos avanzados.",
-                icon = Icons.Filled.Terminal,
-                isGranted = ShizukuHelper.isReady(),
-                onRequest = {
-                    if (Shizuku.pingBinder() && !ShizukuHelper.isReady()) {
-                        Shizuku.requestPermission(1)
-                    }
-                }
-            )
+            }
         )
-    }
+    )
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Permisos de la App") },
+                title = { Text("Permisos y AppOps") },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Volver") }
                 }
@@ -103,37 +158,51 @@ fun PermissionsScreen(onBack: () -> Unit) {
         }
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(permissions) { perm ->
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
+            items(entries) { perm ->
+                ToolboxCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(perm.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-                        Spacer(modifier = Modifier.width(16.dp))
+                        Icon(
+                            perm.icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(perm.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                            Text(perm.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(perm.title, fontWeight = FontWeight.Bold)
+                            Text(
+                                perm.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        
-                        if (perm.isGranted) {
-                            Icon(Icons.Filled.CheckCircle, "Concedido", tint = Color(0xFF4CAF50), modifier = Modifier.size(32.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        if (perm.granted) {
+                            Icon(
+                                Icons.Filled.CheckCircle,
+                                contentDescription = "Concedido",
+                                tint = Color(0xFF2EE6A6),
+                                modifier = Modifier.size(28.dp)
+                            )
                         } else {
                             Button(
-                                onClick = { perm.onRequest() },
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                onClick = perm.onRequest,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                             ) {
-                                Icon(Icons.Filled.Cancel, "Faltante", tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Filled.Cancel, null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Dar", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.labelMedium)
+                                Text("Dar", style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -143,12 +212,12 @@ fun PermissionsScreen(onBack: () -> Unit) {
     }
 }
 
-fun hasUsageStatsPermission(context: Context): Boolean {
+fun hasUsageAccess(context: Context): Boolean {
     val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
     val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName)
+        appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
     } else {
-        appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName)
+        appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
     }
     return mode == AppOpsManager.MODE_ALLOWED
 }
