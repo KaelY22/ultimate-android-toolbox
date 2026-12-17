@@ -157,7 +157,7 @@ object AppRepository {
                     st.appBytes,
                     st.dataBytes,
                     st.cacheBytes,
-                    st.externalDataBytes + st.externalCacheBytes
+                    st.externalCacheBytes
                 )
             } catch (e: SecurityException) {
                 break
