@@ -1,68 +1,68 @@
 # Android Toolbox
 
-App Android **personal** (Kael) que concentra herramientas de sistema con Shizuku: gestor de apps (tamaños reales, freezer, categorías), acciones de sistema, terminal y permisos. Paquete `com.kaely22.toolbox` (no cambiarlo: rompe actualizaciones).
+**Personal** Android app (Kael) that bundles system tools with Shizuku: app manager (real sizes, freezer, categories), system actions, terminal and permissions. Package `com.kaely22.toolbox` (do not change it: it breaks updates).
 
 ## Stack
 
-- Kotlin + **Jetpack Compose** (Material 3, `compose-bom:2024.02.00`, `kotlinCompilerExtensionVersion = 1.5.8`). Nada de XML layouts.
-- minSdk 26 · compile/target 34 · JDK 17 · AGP según `build.gradle.kts` raíz · Gradle 8.4 en CI.
-- Navegación: `navigation-compose`. Estado: objetos `object` con `StateFlow` (sin ViewModel).
-- Persistencia: JSON con **org.json** (sin Gson) vía `data/Config.kt`; escritura atómica tmp+rename.
-- Shizuku 13.1.5 (`api` + `provider`) centralizado en `core/Shell.kt` y `core/ShizukuState.kt`.
-- Sin Coil: los iconos se cargan con `produceState` + `PackageManager.getApplicationIcon` (`ui/Common.kt: AppIcon`).
+- Kotlin + **Jetpack Compose** (Material 3, `compose-bom:2024.02.00`, `kotlinCompilerExtensionVersion = 1.5.8`). No XML layouts.
+- minSdk 26 · compile/target 34 · JDK 17 · AGP as set in the root `build.gradle.kts` · Gradle 8.4 in CI.
+- Navigation: `navigation-compose`. State: `object` singletons with `StateFlow` (no ViewModel).
+- Persistence: JSON with **org.json** (no Gson) through `data/Config.kt`; atomic tmp+rename write.
+- Shizuku 13.1.5 (`api` + `provider`) centralized in `core/Shell.kt` and `core/ShizukuState.kt`.
+- No Coil: icons are loaded with `produceState` + `PackageManager.getApplicationIcon` (`ui/Common.kt: AppIcon`).
 
-## Mapa
+## Map
 
-| Archivo | Rol |
+| File | Role |
 |---|---|
-| `MainActivity.kt` | Entrada Compose + NavHost (rutas: home, settings, permissions, apps, app/{pkg}, sys_actions, terminal) |
-| `core/Shell.kt` | `Shell.run(cmd, timeout)` por reflection `Shizuku.newProcess`; `ShellResult(ok, out)` + `isPackage` |
-| `core/ShizukuState.kt` | `object` con `StateFlow<Boolean> ready`, listeners binder/permiso y `requestPermission()` (code 1001) |
-| `core/Theme.kt` | `ToolboxTheme` grafito/esmeralda (darkColorScheme) |
-| `core/Modules.kt` | Registro `Modules.all` (id, título, subtítulo, icono, grupo, needsShizuku); grupos APPS/SISTEMA/HERRAMIENTAS |
-| `core/Fmt.kt` | `Fmt.size` y `Fmt.date` |
-| `data/AppRepository.kt` | `object` con `StateFlow` apps/frozen/categories/loading; `load(ctx, force)`, stats reales, freezer, force-stop, uninstall, export, CRUD categorías |
-| `data/Config.kt` | `ToolboxConfig` (categorías + frozen) en `filesDir/config.json` |
+| `MainActivity.kt` | Compose entry + NavHost (routes: home, settings, permissions, apps, app/{pkg}, sys_actions, terminal) |
+| `core/Shell.kt` | `Shell.run(cmd, timeout)` through reflection on `Shizuku.newProcess`; `ShellResult(ok, out)` + `isPackage` |
+| `core/ShizukuState.kt` | `object` with `StateFlow<Boolean> ready`, binder/permission listeners and `requestPermission()` (code 1001) |
+| `core/Theme.kt` | `ToolboxTheme` graphite/emerald (darkColorScheme) |
+| `core/Modules.kt` | `Modules.all` registry (id, title, subtitle, icon, group, needsShizuku); groups APPS/SISTEMA/HERRAMIENTAS |
+| `core/Fmt.kt` | `Fmt.size` and `Fmt.date` |
+| `data/AppRepository.kt` | `object` with `StateFlow` for apps/frozen/categories/loading; `load(ctx, force)`, real stats, freezer, force-stop, uninstall, export, category CRUD |
+| `data/Config.kt` | `ToolboxConfig` (categories + frozen) in `filesDir/config.json` |
 | `ui/Common.kt` | `ToolboxCard`, `SectionTitle`, `AppIcon` |
-| `ui/HomeScreen.kt` | Banner Shizuku, tiles (RAM, libre, batería, Android), módulos por grupo |
-| `ui/AppsScreen.kt` | Tabs Apps (búsqueda, filtro, orden, fila compacta con congelar y menú) y Freezer (categorías, LazyHorizontalGrid 2 filas) |
-| `ui/AppDetailScreen.kt` | Desglose de almacenamiento, acciones e info del sistema |
-| `ui/PermissionsScreen.kt` | Shizuku, Acceso de uso, Todos los archivos + `hasUsageAccess()` |
-| `ui/SettingsScreen.kt` · `SystemActionsScreen.kt` · `TerminalScreen.kt` | Ajustes · acciones de sistema · terminal |
+| `ui/HomeScreen.kt` | Shizuku banner, tiles (RAM, free, battery, Android), modules by group |
+| `ui/AppsScreen.kt` | Apps tabs (search, filter, order, compact row with freeze and menu) and Freezer (categories, LazyHorizontalGrid 2 rows) |
+| `ui/AppDetailScreen.kt` | Storage breakdown, actions and system info |
+| `ui/PermissionsScreen.kt` | Shizuku, Usage access, All files + `hasUsageAccess()` |
+| `ui/SettingsScreen.kt` · `SystemActionsScreen.kt` · `TerminalScreen.kt` | Settings · system actions · terminal |
 
 ## Build / release
 
-- Workflow `.github/workflows/build.yml` en push a `main`/`master`: restaura la keystore desde secrets, `gradle assembleRelease`, verifica con `apksigner` y publica `Toolbox-v1.0.apk` en un Release cuyo tag es **`v1.0.${{ github.run_number }}`** (no usa `versionName`).
-- Firma: **keystore universal de Kael** (`~/.local/share/android-keys/kael-release.p12`, alias `kael`), leída de env `RELEASE_STORE_FILE`/`RELEASE_STORE_PASSWORD`/`RELEASE_KEY_ALIAS`/`RELEASE_KEY_PASSWORD`. Sin env, el release se compila sin firmar.
-- Secrets del repo: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
-- Subir `versionCode`/`versionName` en `app/build.gradle.kts` antes de publicar (el tag no depende de ellos).
-- No compilar en la Latitude E6420 (Compose + SDK no caben): se compila en CI.
+- Workflow `.github/workflows/build.yml` on push to `main`/`master`: restores the keystore from secrets, `gradle assembleRelease`, verifies with `apksigner` and publishes `Toolbox-v1.0.apk` in a Release whose tag is **`v1.0.${{ github.run_number }}`** (it does not use `versionName`).
+- Signing: **Kael's universal keystore** (`~/.local/share/android-keys/kael-release.p12`, alias `kael`), read from the env vars `RELEASE_STORE_FILE`/`RELEASE_STORE_PASSWORD`/`RELEASE_KEY_ALIAS`/`RELEASE_KEY_PASSWORD`. Without the env vars, the release is built unsigned.
+- Repo secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+- Bump `versionCode`/`versionName` in `app/build.gradle.kts` before publishing (the tag does not depend on them).
+- Do not build on the Latitude E6420 (Compose + SDK do not fit): it is built in CI.
 
-## Convenciones
+## Conventions
 
-- Español en UI/commits. Código sin comentarios nuevos.
-- Sin dependencias nuevas si Compose/Shizuku/org.json ya resuelven.
+- Spanish in UI/commits. Code without new comments.
+- No new dependencies if Compose/Shizuku/org.json already solve it.
 
 ## ROADMAP (2026-12-17)
 
-Se reescribió completo, módulo por módulo, empezando por el gestor de apps (12-17). Cualquier código open source sirve como referencia (app personal, sin créditos).
+It was fully rewritten, module by module, starting with the app manager (12-17). Any open source code works as reference (personal app, no credits).
 
-Módulos confirmados: gestor de apps (freezer, categorías, tamaños reales, force-stop, desinstalar, exportar APK) · AppOps/permisos por app · batería por app (`dumpsys batterystats`) · info de red · instalador de APK (intent-filter de instalador; abre ese módulo al abrir un `.apk`) · acceso rápido (QS tiles + widget).
+Confirmed modules: app manager (freezer, categories, real sizes, force-stop, uninstall, export APK) · AppOps/permissions per app · battery per app (`dumpsys batterystats`) · network info · APK installer (installer intent-filter; opens that module when opening an `.apk`) · quick access (QS tiles + widget).
 
-Descartados: backup, debloat, limpieza, pantalla, navegador de archivos, ADB (Shizuku ya lo da), logcat.
+Discarded: backup, debloat, cleaning, screen, file browser, ADB (Shizuku already provides it), logcat.
 
-Arquitectura objetivo: `ModuleRegistry` (una lista genera Home y NavHost) · `Shell` (único punto de Shizuku, timeout y resultado tipado) · `ShizukuState` (`StateFlow` + listeners binder/permiso) · `AppRepository` (un solo pase de datos, caché en memoria). UI grafito/esmeralda, dark-first, misma familia visual que morphe-auto.
+Target architecture: `ModuleRegistry` (a single list generates Home and NavHost) · `Shell` (single Shizuku entry point, timeout and typed result) · `ShizukuState` (`StateFlow` + binder/permission listeners) · `AppRepository` (a single data pass, in-memory cache). Graphite/emerald UI, dark-first, same visual family as morphe-auto.
 
-**Bug de tamaños (causa raíz)**: `StorageStatsManager` se quitó porque lanzaba `SecurityException` — el appop `PACKAGE_USAGE_STATS` nunca se concedía (`ShizukuHelper.grantUsageStats` existe pero nadie lo llama). Solución: auto-conceder el appop con Shizuku al arrancar y usar `queryStatsForPackage` (es lo que usa Ajustes); fallback a un solo `dumpsys diskstats` parseado.
+**Size bug (root cause)**: `StorageStatsManager` was removed because it threw `SecurityException` — the `PACKAGE_USAGE_STATS` appop was never granted (`ShizukuHelper.grantUsageStats` exists but nobody calls it). Fix: auto-grant the appop with Shizuku on startup and use `queryStatsForPackage` (which is what Settings uses); fall back to a single parsed `dumpsys diskstats`.
 
-## ESTADO (2026-12-17)
+## STATUS (2026-12-17)
 
-- **Reescritura v1.1.0 (versionCode 3)** — release `v1.0.29`. Núcleo nuevo (`core/`), `AppRepository` con tamaños reales (StorageStatsManager + auto-grant `appops set <pkg> GET_USAGE_STATS allow`; fallback un solo `dumpsys diskstats`), `ShizukuState` observable, tema grafito/esmeralda, Config con org.json, eliminados Gson/Coil/ViewModels/setup.py.
-- Gestor de apps terminado: lista compacta con búsqueda/filtros/orden, congelar directo y por menú, Freezer con categorías, detalle con desglose y acciones (congelar, force-stop, exportar APK con splits, limpiar datos, ajustes Android, desinstalar user 0).
-- Permisos: `StorageStats.getExternalCacheBytes` es lo único externo que expone la API (no hay `externalDataBytes`).
-- Siguiente: AppOps/permisos por app · batería por app · info de red · instalador APK (intent-filter) · QS tiles + widget.
+- **v1.1.0 rewrite (versionCode 3)** — release `v1.0.29`. New core (`core/`), `AppRepository` with real sizes (StorageStatsManager + auto-grant `appops set <pkg> GET_USAGE_STATS allow`; fallback to a single `dumpsys diskstats`), observable `ShizukuState`, graphite/emerald theme, Config with org.json, Gson/Coil/ViewModels/setup.py removed.
+- App manager finished: compact list with search/filters/order, direct and menu freeze, Freezer with categories, detail with breakdown and actions (freeze, force-stop, export APK with splits, clear data, Android settings, uninstall user 0).
+- Permissions: `StorageStats.getExternalCacheBytes` is the only external value the API exposes (there is no `externalDataBytes`).
+- Next: AppOps/permissions per app · battery per app · network info · APK installer (intent-filter) · QS tiles + widget.
 
-## HISTORIAL
+## HISTORY
 
-- Migrado de la keystore pública (`release.keystore` con `password123`, alias `toolbox`) a la llave universal; el archivo se eliminó del repo y quedó en `.gitignore`.
-- Release `v1.0.24` firmado con la llave universal e instalado por ADB en el TECNO KN3. La instalación exigió desinstalar la build vieja (firma distinta) → **se perdió la configuración local de categorías**.
+- Migrated from the public keystore (`release.keystore` with `password123`, alias `toolbox`) to the universal key; the file was removed from the repo and added to `.gitignore`.
+- Release `v1.0.24` signed with the universal key and installed via ADB on the TECNO KN3. The installation required uninstalling the old build (different signature) → **the local category configuration was lost**.
