@@ -21,7 +21,7 @@ Personal Android app that bundles the system tools that normally require root, s
 ### System
 - System actions through Shizuku (clear cache, force stop, uninstall, etc.).
 - **Terminal** with a privileged shell, no root.
-- **Permissions** screen: status of each permission and a shortcut to the system settings.
+- **Permissions and AppOps**: status of Toolbox's own permissions plus a searchable list of every app; per-app screen with runtime permissions (grant/revoke) and AppOps modes (allow/foreground/ignore/deny/default).
 
 ## Stack
 
@@ -62,12 +62,14 @@ app/src/main/java/com/kaely22/toolbox/
 │   └── Fmt.kt                   Size and date formatting
 ├── data/
 │   ├── AppRepository.kt         Apps, real sizes, freezer, categories
+│   ├── AppPermissionsRepository.kt  Per-app permissions and AppOps
 │   └── Config.kt                JSON persistence (org.json, atomic write)
 └── ui/
     ├── AppsScreen.kt            List, filters, freezer categories
     ├── AppDetailScreen.kt       Detail of a single app
     ├── SystemActionsScreen.kt   System actions
-    ├── PermissionsScreen.kt     Permission status
+    ├── PermissionsScreen.kt     Own permissions + app picker
+    ├── AppPermissionsScreen.kt  Permissions and AppOps of one app
     ├── SettingsScreen.kt        Settings
     ├── TerminalScreen.kt        Privileged shell
     └── Common.kt                Cards, confirm dialog, cached icons

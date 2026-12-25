@@ -12,6 +12,7 @@ import androidx.navigation.navArgument
 import com.kaely22.toolbox.core.ShizukuState
 import com.kaely22.toolbox.core.ToolboxTheme
 import com.kaely22.toolbox.ui.AppDetailScreen
+import com.kaely22.toolbox.ui.AppPermissionsScreen
 import com.kaely22.toolbox.ui.AppsScreen
 import com.kaely22.toolbox.ui.HomeScreen
 import com.kaely22.toolbox.ui.PermissionsScreen
@@ -48,7 +49,17 @@ fun AppNavigation() {
             )
         }
         composable("permissions") {
-            PermissionsScreen(onBack = { nav.popBackStack() })
+            PermissionsScreen(
+                onBack = { nav.popBackStack() },
+                onOpenApp = { pkg -> nav.navigate("perm/$pkg") }
+            )
+        }
+        composable(
+            "perm/{pkg}",
+            arguments = listOf(navArgument("pkg") { type = NavType.StringType })
+        ) { backStack ->
+            val pkg = backStack.arguments?.getString("pkg") ?: ""
+            AppPermissionsScreen(packageName = pkg, onBack = { nav.popBackStack() })
         }
         composable("apps") {
             AppsScreen(
@@ -61,7 +72,11 @@ fun AppNavigation() {
             arguments = listOf(navArgument("pkg") { type = NavType.StringType })
         ) { backStack ->
             val pkg = backStack.arguments?.getString("pkg") ?: ""
-            AppDetailScreen(packageName = pkg, onBack = { nav.popBackStack() })
+            AppDetailScreen(
+                packageName = pkg,
+                onBack = { nav.popBackStack() },
+                onOpenPermissions = { nav.navigate("perm/$pkg") }
+            )
         }
         composable("sys_actions") {
             SystemActionsScreen(onBack = { nav.popBackStack() })

@@ -25,7 +25,7 @@ data class Module(
 object Modules {
     val all: List<Module> = listOf(
         Module("apps", "Gestor de apps", "Congelar, tamaños, desinstalar, exportar APK", Icons.Filled.Apps, ModuleGroup.APPS, true),
-        Module("permissions", "Permisos y AppOps", "Accesos de la app y Shizuku", Icons.Filled.Security, ModuleGroup.APPS),
+        Module("permissions", "Permisos y AppOps", "Permisos y AppOps por app, y Shizuku", Icons.Filled.Security, ModuleGroup.APPS),
         Module("sys_actions", "Acciones de sistema", "Reiniciar, apagar, recovery", Icons.Filled.PowerSettingsNew, ModuleGroup.SISTEMA, true),
         Module("terminal", "Terminal", "Comandos shell con Shizuku", Icons.Filled.Terminal, ModuleGroup.HERRAMIENTAS, true)
     )
