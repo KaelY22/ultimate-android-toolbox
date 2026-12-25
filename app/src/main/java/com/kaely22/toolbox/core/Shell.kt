@@ -2,6 +2,7 @@ package com.kaely22.toolbox.core
 
 import rikka.shizuku.Shizuku
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 data class ShellResult(val ok: Boolean, val out: String) {
     val lines: List<String> get() = out.split('\n').filter { it.isNotBlank() }
@@ -35,15 +36,27 @@ object Shell {
                 } catch (_: Exception) {
                 }
             }.apply { isDaemon = true; start() }
-            val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
+            val exitCode = AtomicInteger(Int.MIN_VALUE)
+            val waiter = Thread {
+                try {
+                    exitCode.set(process.waitFor())
+                } catch (_: Exception) {
+                }
+            }.apply { isDaemon = true; start() }
+            waiter.join(TimeUnit.SECONDS.toMillis(timeoutSeconds))
+            if (waiter.isAlive) {
+                try {
+                    process.destroy()
+                } catch (_: Exception) {
+                }
                 return ShellResult(false, "Tiempo agotado")
             }
             readerOut.join(JOIN_TIMEOUT_MS)
             readerErr.join(JOIN_TIMEOUT_MS)
             val text = (out.toString() + err.toString()).trim()
-            ShellResult(process.exitValue() == 0, text)
+            val code = exitCode.get()
+            if (code == Int.MIN_VALUE) return ShellResult(false, text.ifBlank { "Error" })
+            ShellResult(code == 0, text)
         } catch (e: Exception) {
             ShellResult(false, e.message ?: "Error")
         }
