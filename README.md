@@ -12,9 +12,10 @@ Personal Android app that bundles the system tools that normally require root, s
 
 ### App manager
 - List of installed apps with their **real** size on disk (APK + data + cache).
-- Custom **categories** and custom order; stored in JSON.
-- **Freezer**: freezes apps in the background (`pm suspend`) so they stop consuming battery.
-- Per-app detail: info, permissions, quick actions.
+- Custom **categories** and custom order; stored in JSON. Create, rename, delete and toggle membership from the app detail.
+- Filter (all / user / system / frozen / disabled), search and sort by size or name; filter, query, sort and scroll position survive switching to Freezer.
+- **Freezer**: freezes apps with `pm disable-user --user 0` so they stop consuming battery. Frozen (by Toolbox) and disabled outside Toolbox are tracked separately. Critical system packages (SystemUI, launcher, settings, phone, installers...) are protected.
+- Per-app detail: storage breakdown, actions (freeze, force-stop, export APK, clear data, uninstall user 0, Android settings), categories and package copy, with confirmation for destructive actions.
 
 ### System
 - System actions through Shizuku (clear cache, force stop, uninstall, etc.).
@@ -27,9 +28,9 @@ Personal Android app that bundles the system tools that normally require root, s
 |---|---|
 | Kotlin + Jetpack Compose | Full UI (Material 3, no XML layouts) |
 | navigation-compose | Navigation between screens |
-| ViewModel + StateFlow | UI state |
-| Gson | Persistence of categories and settings (`ConfigManager`) |
-| Shizuku 13.1.5 | Everything privileged (`ShizukuHelper`) |
+| StateFlow objects | UI state (`AppRepository`, `ShizukuState`) |
+| org.json | Persistence of categories and frozen apps (`Config`) |
+| Shizuku 13.1.5 | Everything privileged (`Shell`) |
 
 minSdk 26 · compile/target SDK 34 · JDK 17 · Gradle 8.4 in CI.
 
@@ -52,16 +53,23 @@ The app is signed with the author's **universal keystore**, read from the secret
 ```
 app/src/main/java/com/kaely22/toolbox/
 ├── MainActivity.kt              Compose entry + navigation
-├── ui/
-│   ├── AppManagerScreen.kt      List, categories, freezer, order, sizes
-│   ├── AppManagerViewModel.kt   Manager state
-│   ├── AppDetailScreen.kt       Detail of a single app
-│   ├── SystemActionsScreen.kt   System actions
-│   ├── PermissionsScreen.kt     Permission status
-│   └── TerminalScreen.kt        Shell through Shizuku
-└── utils/
-    ├── ConfigManager.kt         Persistent JSON (Gson)
-    └── ShizukuHelper.kt         Shizuku wrapper and commands
+├── core/
+│   ├── Shell.kt                 Shizuku shell with real timeout
+│   ├── ShizukuState.kt          Shizuku binder + permission state
+│   ├── Modules.kt               Module registry (Home tiles)
+│   ├── Theme.kt                 Graphite + violet theme
+│   └── Fmt.kt                   Size and date formatting
+├── data/
+│   ├── AppRepository.kt         Apps, real sizes, freezer, categories
+│   └── Config.kt                JSON persistence (org.json, atomic write)
+└── ui/
+    ├── AppsScreen.kt            List, filters, freezer categories
+    ├── AppDetailScreen.kt       Detail of a single app
+    ├── SystemActionsScreen.kt   System actions
+    ├── PermissionsScreen.kt     Permission status
+    ├── SettingsScreen.kt        Settings
+    ├── TerminalScreen.kt        Privileged shell
+    └── Common.kt                Cards, confirm dialog, cached icons
 ```
 
 ## License

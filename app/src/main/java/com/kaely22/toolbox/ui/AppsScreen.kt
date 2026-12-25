@@ -18,25 +18,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Refresh
@@ -65,6 +68,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +79,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kaely22.toolbox.core.Fmt
+import com.kaely22.toolbox.core.ShizukuState
 import com.kaely22.toolbox.data.AppEntry
 import com.kaely22.toolbox.data.AppRepository
 import kotlinx.coroutines.launch
@@ -90,14 +95,21 @@ fun AppsScreen(onBack: () -> Unit, onOpenDetail: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val apps by AppRepository.apps.collectAsState()
     val frozen by AppRepository.frozen.collectAsState()
+    val disabled by AppRepository.disabled.collectAsState()
     val categories by AppRepository.categories.collectAsState()
     val loading by AppRepository.loading.collectAsState()
+    val ready by ShizukuState.ready.collectAsState()
 
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    var sortBySize by rememberSaveable { mutableStateOf(true) }
+    val listState = rememberLazyListState()
+    val freezerState = rememberLazyListState()
     var showCreateCategory by remember { mutableStateOf(false) }
     var addToCategoryPkg by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) { AppRepository.load(context) }
+    LaunchedEffect(ready) { AppRepository.load(context) }
 
     Scaffold(
         topBar = {
@@ -107,12 +119,18 @@ fun AppsScreen(onBack: () -> Unit, onOpenDetail: (String) -> Unit) {
                     IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Volver") }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        scope.launch {
-                            AppRepository.load(context, force = true)
-                            toast(context, "Actualizado")
+                    if (loading) {
+                        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         }
-                    }) { Icon(Icons.Filled.Refresh, "Recargar") }
+                    } else {
+                        IconButton(onClick = {
+                            scope.launch {
+                                AppRepository.load(context, force = true)
+                                toast(context, "Actualizado")
+                            }
+                        }) { Icon(Icons.Filled.Refresh, "Recargar") }
+                    }
                     if (tab == 1) {
                         IconButton(onClick = { showCreateCategory = true }) {
                             Icon(Icons.Filled.Add, "Nueva categoría")
@@ -137,12 +155,26 @@ fun AppsScreen(onBack: () -> Unit, onOpenDetail: (String) -> Unit) {
                         AppsTab(
                             apps = apps,
                             frozen = frozen,
+                            disabled = disabled,
+                            listState = listState,
+                            query = query,
+                            onQuery = { query = it },
+                            filter = filter,
+                            onFilter = { filter = it },
+                            sortBySize = sortBySize,
+                            onSort = { sortBySize = it },
                             onOpenDetail = onOpenDetail,
                             onAddToCategory = { addToCategoryPkg = it }
                         )
                     }
                 } else {
-                    FreezerTab(categories = categories, apps = apps, frozen = frozen)
+                    FreezerTab(
+                        categories = categories,
+                        apps = apps,
+                        frozen = frozen,
+                        disabled = disabled,
+                        listState = freezerState
+                    )
                 }
             }
         }
@@ -163,8 +195,9 @@ fun AppsScreen(onBack: () -> Unit, onOpenDetail: (String) -> Unit) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (name.isNotBlank()) {
-                        AppRepository.createCategory(context, name.trim())
+                    val trimmed = name.trim()
+                    if (trimmed.isNotEmpty()) {
+                        scope.launch { AppRepository.createCategory(context, trimmed) }
                         showCreateCategory = false
                     }
                 }) { Text("Crear") }
@@ -187,17 +220,25 @@ fun AppsScreen(onBack: () -> Unit, onOpenDetail: (String) -> Unit) {
                 } else {
                     Column(modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
                         names.forEach { name ->
-                            Text(
-                                text = name,
+                            val included = categories[name]?.contains(addPkg) == true
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        AppRepository.addToCategory(context, name, addPkg)
+                                        scope.launch {
+                                            AppRepository.addToCategory(context, name, addPkg)
+                                            toast(context, "Añadido a $name")
+                                        }
                                         addToCategoryPkg = null
-                                        toast(context, "Añadido a $name")
                                     }
-                                    .padding(vertical = 12.dp)
-                            )
+                                    .padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(text = name, modifier = Modifier.weight(1f))
+                                if (included) {
+                                    Icon(Icons.Filled.Check, "Ya incluida", tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
                         }
                     }
                 }
@@ -213,15 +254,20 @@ fun AppsScreen(onBack: () -> Unit, onOpenDetail: (String) -> Unit) {
 private fun AppsTab(
     apps: List<AppEntry>,
     frozen: Set<String>,
+    disabled: Set<String>,
+    listState: LazyListState,
+    query: String,
+    onQuery: (String) -> Unit,
+    filter: Int,
+    onFilter: (Int) -> Unit,
+    sortBySize: Boolean,
+    onSort: (Boolean) -> Unit,
     onOpenDetail: (String) -> Unit,
     onAddToCategory: (String) -> Unit
 ) {
-    var query by remember { mutableStateOf("") }
-    var sortBySize by remember { mutableStateOf(true) }
-    var filter by remember { mutableIntStateOf(0) }
     var showFilters by remember { mutableStateOf(false) }
 
-    val filtered = remember(apps, query, filter, sortBySize) {
+    val filtered = remember(apps, query, filter, sortBySize, frozen, disabled) {
         val q = query.trim()
         apps.asSequence()
             .filter { it.label.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true) }
@@ -229,6 +275,8 @@ private fun AppsTab(
                 when (filter) {
                     1 -> !it.isSystem
                     2 -> it.isSystem
+                    3 -> it.packageName in frozen
+                    4 -> it.packageName in disabled
                     else -> true
                 }
             }
@@ -246,7 +294,7 @@ private fun AppsTab(
         ) {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = onQuery,
                 modifier = Modifier.weight(1f),
                 placeholder = { Text("Buscar app o paquete") },
                 leadingIcon = { Icon(Icons.Filled.Search, null) },
@@ -259,12 +307,14 @@ private fun AppsTab(
                     Icon(Icons.Filled.FilterList, "Filtros")
                 }
                 DropdownMenu(expanded = showFilters, onDismissRequest = { showFilters = false }) {
-                    DropdownMenuItem(text = { Text("Todas") }, onClick = { filter = 0; showFilters = false })
-                    DropdownMenuItem(text = { Text("Solo usuario") }, onClick = { filter = 1; showFilters = false })
-                    DropdownMenuItem(text = { Text("Solo sistema") }, onClick = { filter = 2; showFilters = false })
+                    DropdownMenuItem(text = { Text(if (filter == 0) "✓ Todas" else "Todas") }, onClick = { onFilter(0); showFilters = false })
+                    DropdownMenuItem(text = { Text(if (filter == 1) "✓ Solo usuario" else "Solo usuario") }, onClick = { onFilter(1); showFilters = false })
+                    DropdownMenuItem(text = { Text(if (filter == 2) "✓ Solo sistema" else "Solo sistema") }, onClick = { onFilter(2); showFilters = false })
+                    DropdownMenuItem(text = { Text(if (filter == 3) "✓ Congeladas" else "Congeladas") }, onClick = { onFilter(3); showFilters = false })
+                    DropdownMenuItem(text = { Text(if (filter == 4) "✓ Deshabilitadas" else "Deshabilitadas") }, onClick = { onFilter(4); showFilters = false })
                     HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Por tamaño") }, onClick = { sortBySize = true; showFilters = false })
-                    DropdownMenuItem(text = { Text("Por nombre") }, onClick = { sortBySize = false; showFilters = false })
+                    DropdownMenuItem(text = { Text(if (sortBySize) "✓ Por tamaño" else "Por tamaño") }, onClick = { onSort(true); showFilters = false })
+                    DropdownMenuItem(text = { Text(if (!sortBySize) "✓ Por nombre" else "Por nombre") }, onClick = { onSort(false); showFilters = false })
                 }
             }
         }
@@ -276,6 +326,7 @@ private fun AppsTab(
         )
         Spacer(modifier = Modifier.height(6.dp))
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -284,6 +335,7 @@ private fun AppsTab(
                 AppRow(
                     app = app,
                     isFrozen = app.packageName in frozen,
+                    isDisabled = app.packageName in disabled,
                     onOpenDetail = onOpenDetail,
                     onAddToCategory = onAddToCategory
                 )
@@ -297,12 +349,29 @@ private fun AppsTab(
 private fun AppRow(
     app: AppEntry,
     isFrozen: Boolean,
+    isDisabled: Boolean,
     onOpenDetail: (String) -> Unit,
     onAddToCategory: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<String?>(null) }
+
+    val freezeAction: () -> Unit = {
+        when {
+            isFrozen -> scope.launch {
+                val res = AppRepository.setFrozen(context, app.packageName, false)
+                toast(context, if (res.ok) "Descongelada" else res.out.take(80))
+            }
+            isDisabled -> toast(context, "Deshabilitada fuera de Toolbox")
+            app.critical -> toast(context, "App crítica: no se puede congelar")
+            else -> scope.launch {
+                val res = AppRepository.setFrozen(context, app.packageName, true)
+                toast(context, if (res.ok) "Congelada" else res.out.take(80))
+            }
+        }
+    }
 
     ToolboxCard(modifier = Modifier.fillMaxWidth(), onClick = { onOpenDetail(app.packageName) }) {
         Row(
@@ -325,23 +394,37 @@ private fun AppRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    app.sizeText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            IconButton(onClick = {
-                scope.launch {
-                    val res = AppRepository.setFrozen(context, app.packageName, !isFrozen)
-                    if (res.ok) toast(context, if (isFrozen) "Descongelada" else "Congelada")
-                    else toast(context, res.out.take(80))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        app.sizeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (isFrozen) {
+                        Text(
+                            " · Congelada",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else if (isDisabled) {
+                        Text(
+                            " · Deshabilitada",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
                 }
-            }) {
+            }
+            IconButton(onClick = freezeAction) {
                 Icon(
-                    Icons.Filled.AcUnit,
+                    if (isDisabled && !isFrozen) Icons.Filled.Lock else Icons.Filled.AcUnit,
                     contentDescription = "Congelar",
-                    tint = if (isFrozen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = when {
+                        isFrozen -> MaterialTheme.colorScheme.primary
+                        isDisabled -> MaterialTheme.colorScheme.tertiary
+                        app.critical -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
             }
             Box {
@@ -359,18 +442,20 @@ private fun AppRow(
                         leadingIcon = { Icon(Icons.Filled.PlaylistAdd, null) },
                         onClick = { menu = false; onAddToCategory(app.packageName) }
                     )
-                    DropdownMenuItem(
-                        text = { Text(if (isFrozen) "Descongelar" else "Congelar") },
-                        leadingIcon = { Icon(Icons.Filled.AcUnit, null) },
-                        onClick = {
-                            menu = false
-                            scope.launch {
-                                val res = AppRepository.setFrozen(context, app.packageName, !isFrozen)
-                                if (res.ok) toast(context, if (isFrozen) "Descongelada" else "Congelada")
-                                else toast(context, res.out.take(80))
-                            }
-                        }
-                    )
+                    if (isDisabled && !isFrozen) {
+                        DropdownMenuItem(
+                            text = { Text("Habilitar app") },
+                            leadingIcon = { Icon(Icons.Filled.Lock, null) },
+                            onClick = { menu = false; confirm = "enable" }
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            text = { Text(if (isFrozen) "Descongelar" else if (app.critical) "Congelar (app crítica)" else "Congelar") },
+                            leadingIcon = { Icon(Icons.Filled.AcUnit, null) },
+                            enabled = isFrozen || !app.critical,
+                            onClick = { menu = false; freezeAction() }
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Forzar cierre") },
                         leadingIcon = { Icon(Icons.Filled.Close, null) },
@@ -396,34 +481,69 @@ private fun AppRow(
                     DropdownMenuItem(
                         text = { Text("Limpiar datos") },
                         leadingIcon = { Icon(Icons.Filled.CleaningServices, null) },
-                        onClick = {
-                            menu = false
-                            scope.launch {
-                                val res = com.kaely22.toolbox.core.Shell.run("pm clear ${app.packageName}")
-                                toast(context, if (res.ok) "Datos limpios" else res.out.take(80))
-                            }
-                        }
+                        onClick = { menu = false; confirm = "clear" }
                     )
                     HorizontalDivider()
                     DropdownMenuItem(
                         text = { Text("Desinstalar (user 0)") },
                         leadingIcon = { Icon(Icons.Filled.Delete, null) },
-                        onClick = {
-                            menu = false
-                            scope.launch {
-                                val res = AppRepository.uninstallUser(context, app.packageName)
-                                toast(context, if (res.ok) "Desinstalada" else res.out.take(80))
-                            }
-                        }
+                        onClick = { menu = false; confirm = "uninstall" }
                     )
                 }
             }
         }
     }
+
+    when (confirm) {
+        "clear" -> ConfirmDialog(
+            title = "Limpiar datos",
+            text = "Se borrarán todos los datos de ${app.label}. La app no se desinstala.",
+            confirmLabel = "Limpiar",
+            danger = true,
+            onConfirm = {
+                scope.launch {
+                    val res = AppRepository.clearData(context, app.packageName)
+                    toast(context, if (res.ok) "Datos limpios" else res.out.take(80))
+                }
+            },
+            onDismiss = { confirm = null }
+        )
+        "uninstall" -> ConfirmDialog(
+            title = "Desinstalar",
+            text = "Se desinstalará ${app.label} para el usuario 0.",
+            confirmLabel = "Desinstalar",
+            danger = true,
+            onConfirm = {
+                scope.launch {
+                    val res = AppRepository.uninstallUser(context, app.packageName)
+                    toast(context, if (res.ok) "Desinstalada" else res.out.take(80))
+                }
+            },
+            onDismiss = { confirm = null }
+        )
+        "enable" -> ConfirmDialog(
+            title = "Habilitar app",
+            text = "${app.label} está deshabilitada fuera de Toolbox. ¿Habilitarla?",
+            confirmLabel = "Habilitar",
+            onConfirm = {
+                scope.launch {
+                    val res = AppRepository.setFrozen(context, app.packageName, false)
+                    toast(context, if (res.ok) "Habilitada" else res.out.take(80))
+                }
+            },
+            onDismiss = { confirm = null }
+        )
+    }
 }
 
 @Composable
-private fun FreezerTab(categories: Map<String, List<String>>, apps: List<AppEntry>, frozen: Set<String>) {
+private fun FreezerTab(
+    categories: Map<String, List<String>>,
+    apps: List<AppEntry>,
+    frozen: Set<String>,
+    disabled: Set<String>,
+    listState: LazyListState
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val byPkg = remember(apps) { apps.associateBy { it.packageName } }
@@ -440,34 +560,35 @@ private fun FreezerTab(categories: Map<String, List<String>>, apps: List<AppEntr
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         items(names, key = { it }) { name ->
             val pkgs = categories[name] ?: emptyList()
-            val entries = remember(pkgs, byPkg) { pkgs.mapNotNull { byPkg[it] }.sortedBy { it.label.lowercase() } }
+            val skipped = pkgs.count { it !in frozen && it !in disabled && AppRepository.isCritical(context, it) }
             CategoryCard(
                 name = name,
                 pkgs = pkgs,
-                entries = entries,
+                byPkg = byPkg,
                 frozen = frozen,
+                disabled = disabled,
                 onFreezeAll = {
+                    val target = pkgs.filter {
+                        it !in frozen && it !in disabled && !AppRepository.isCritical(context, it)
+                    }
                     scope.launch {
-                        var ok = 0
-                        for (p in pkgs) {
-                            if (AppRepository.setFrozen(context, p, true).ok) ok++
-                        }
-                        toast(context, "Congeladas: $ok/${pkgs.size}")
+                        val ok = AppRepository.setFrozenMany(context, target, true)
+                        val extra = if (skipped > 0) " · $skipped críticas" else ""
+                        toast(context, "Congeladas: $ok/${target.size}$extra")
                     }
                 },
                 onUnfreezeAll = {
+                    val target = pkgs.filter { it in frozen }
                     scope.launch {
-                        var ok = 0
-                        for (p in pkgs) {
-                            if (AppRepository.setFrozen(context, p, false).ok) ok++
-                        }
-                        toast(context, "Descongeladas: $ok/${pkgs.size}")
+                        val ok = AppRepository.setFrozenMany(context, target, false)
+                        toast(context, "Descongeladas: $ok/${target.size}")
                     }
                 }
             )
@@ -479,8 +600,9 @@ private fun FreezerTab(categories: Map<String, List<String>>, apps: List<AppEntr
 private fun CategoryCard(
     name: String,
     pkgs: List<String>,
-    entries: List<AppEntry>,
+    byPkg: Map<String, AppEntry>,
     frozen: Set<String>,
+    disabled: Set<String>,
     onFreezeAll: () -> Unit,
     onUnfreezeAll: () -> Unit
 ) {
@@ -489,6 +611,10 @@ private fun CategoryCard(
     var menu by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
+
+    val sortedPkgs = remember(pkgs, byPkg) {
+        pkgs.sortedBy { byPkg[it]?.label?.lowercase() ?: it.lowercase() }
+    }
 
     ToolboxCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -518,7 +644,7 @@ private fun CategoryCard(
                 }
             }
 
-            if (entries.isEmpty()) {
+            if (pkgs.isEmpty()) {
                 Text(
                     "Vacía. Añade apps desde la pestaña Apps.",
                     style = MaterialTheme.typography.bodySmall,
@@ -528,12 +654,14 @@ private fun CategoryCard(
                 Spacer(modifier = Modifier.height(10.dp))
                 LazyHorizontalGrid(
                     rows = GridCells.Fixed(2),
-                    modifier = Modifier.height(150.dp).fillMaxWidth(),
+                    modifier = Modifier.height(164.dp).fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(entries, key = { it.packageName }) { app ->
-                        val isFrozen = app.packageName in frozen
+                    items(sortedPkgs, key = { it }) { pkg ->
+                        val app = byPkg[pkg]
+                        val isFrozen = pkg in frozen
+                        val isDisabled = pkg in disabled
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.width(68.dp)
@@ -544,9 +672,18 @@ private fun CategoryCard(
                                         .size(52.dp)
                                         .clip(RoundedCornerShape(12.dp)),
                                     onClick = {
-                                        scope.launch {
-                                            val res = AppRepository.setFrozen(context, app.packageName, !isFrozen)
-                                            if (!res.ok) toast(context, res.out.take(80))
+                                        when {
+                                            isFrozen -> scope.launch {
+                                                val res = AppRepository.setFrozen(context, pkg, false)
+                                                if (!res.ok) toast(context, res.out.take(80))
+                                            }
+                                            isDisabled -> toast(context, "Deshabilitada fuera de Toolbox")
+                                            app?.critical == true || AppRepository.isCritical(context, pkg) ->
+                                                toast(context, "App crítica: no se puede congelar")
+                                            else -> scope.launch {
+                                                val res = AppRepository.setFrozen(context, pkg, true)
+                                                if (!res.ok) toast(context, res.out.take(80))
+                                            }
                                         }
                                     }
                                 ) {
@@ -554,33 +691,44 @@ private fun CategoryCard(
                                         modifier = Modifier.size(52.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        AppIcon(app.packageName, 34.dp)
+                                        AppIcon(pkg, 34.dp)
                                         if (isFrozen) {
                                             Box(
                                                 modifier = Modifier
                                                     .size(52.dp)
                                                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
                                             )
+                                        } else if (isDisabled) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(52.dp)
+                                                    .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f))
+                                            )
                                         }
                                     }
                                 }
-                                Icon(
-                                    Icons.Filled.Cancel,
-                                    contentDescription = "Quitar",
-                                    tint = MaterialTheme.colorScheme.error,
+                                Box(
                                     modifier = Modifier
-                                        .size(18.dp)
+                                        .size(26.dp)
                                         .align(Alignment.TopEnd)
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.surface)
                                         .clickable {
-                                            AppRepository.removeFromCategory(context, name, app.packageName)
-                                        }
-                                )
+                                            scope.launch { AppRepository.removeFromCategory(context, name, pkg) }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "Quitar",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                app.label,
+                                app?.label ?: pkg.substringAfterLast('.'),
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -608,7 +756,10 @@ private fun CategoryCard(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    AppRepository.renameCategory(context, name, newName.trim())
+                    val trimmed = newName.trim()
+                    if (trimmed.isNotEmpty()) {
+                        scope.launch { AppRepository.renameCategory(context, name, trimmed) }
+                    }
                     showRename = false
                 }) { Text("Guardar") }
             },
@@ -619,19 +770,15 @@ private fun CategoryCard(
     }
 
     if (showDelete) {
-        AlertDialog(
-            onDismissRequest = { showDelete = false },
-            title = { Text("Eliminar categoría") },
-            text = { Text("¿Eliminar '$name'? Las apps no se borran, solo se quitan de la lista.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    AppRepository.deleteCategory(context, name)
-                    showDelete = false
-                }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
+        ConfirmDialog(
+            title = "Eliminar categoría",
+            text = "¿Eliminar '$name'? Las apps no se borran, solo se quitan de la lista.",
+            confirmLabel = "Eliminar",
+            danger = true,
+            onConfirm = {
+                scope.launch { AppRepository.deleteCategory(context, name) }
             },
-            dismissButton = {
-                TextButton(onClick = { showDelete = false }) { Text("Cancelar") }
-            }
+            onDismiss = { showDelete = false }
         )
     }
 }

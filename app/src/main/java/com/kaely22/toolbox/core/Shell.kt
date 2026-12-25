@@ -9,6 +9,7 @@ data class ShellResult(val ok: Boolean, val out: String) {
 
 object Shell {
     private const val DEFAULT_TIMEOUT = 20L
+    private const val JOIN_TIMEOUT_MS = 1000L
 
     private val newProcess by lazy {
         Shizuku::class.java
@@ -20,13 +21,28 @@ object Shell {
         if (!ShizukuState.ready.value) return ShellResult(false, "Shizuku no está activo")
         return try {
             val process = newProcess.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
-            val out = process.inputStream.bufferedReader().use { it.readText() }
-            val err = process.errorStream.bufferedReader().use { it.readText() }
-            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-                process.destroy()
+            val out = StringBuilder()
+            val err = StringBuilder()
+            val readerOut = Thread {
+                try {
+                    process.inputStream.bufferedReader().use { out.append(it.readText()) }
+                } catch (_: Exception) {
+                }
+            }.apply { isDaemon = true; start() }
+            val readerErr = Thread {
+                try {
+                    process.errorStream.bufferedReader().use { err.append(it.readText()) }
+                } catch (_: Exception) {
+                }
+            }.apply { isDaemon = true; start() }
+            val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+            if (!finished) {
+                process.destroyForcibly()
                 return ShellResult(false, "Tiempo agotado")
             }
-            val text = (out + err).trim()
+            readerOut.join(JOIN_TIMEOUT_MS)
+            readerErr.join(JOIN_TIMEOUT_MS)
+            val text = (out.toString() + err.toString()).trim()
             ShellResult(process.exitValue() == 0, text)
         } catch (e: Exception) {
             ShellResult(false, e.message ?: "Error")

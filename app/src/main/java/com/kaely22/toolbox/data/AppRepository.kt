@@ -2,7 +2,9 @@ package com.kaely22.toolbox.data
 
 import android.app.usage.StorageStatsManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.os.Process
 import android.os.storage.StorageManager
 import com.kaely22.toolbox.core.Fmt
@@ -30,7 +32,8 @@ data class AppEntry(
     val installedAt: Long,
     val updatedAt: Long,
     val targetSdk: Int,
-    val apkPath: String
+    val apkPath: String,
+    val critical: Boolean
 ) {
     val totalBytes: Long get() = apkBytes + dataBytes + cacheBytes + extBytes
     val sizeText: String get() = Fmt.size(totalBytes)
@@ -38,12 +41,27 @@ data class AppEntry(
 
 private data class RawStats(val app: Long, val data: Long, val cache: Long, val ext: Long)
 
+private val CRITICAL_PACKAGES = setOf(
+    "android",
+    "com.android.systemui",
+    "com.android.settings",
+    "com.android.phone",
+    "com.android.server.telecom",
+    "com.android.packageinstaller",
+    "com.google.android.packageinstaller",
+    "com.android.bluetooth",
+    "com.android.networkstack"
+)
+
 object AppRepository {
     private val _apps = MutableStateFlow<List<AppEntry>>(emptyList())
     val apps: StateFlow<List<AppEntry>> = _apps
 
     private val _frozen = MutableStateFlow<Set<String>>(emptySet())
     val frozen: StateFlow<Set<String>> = _frozen
+
+    private val _disabled = MutableStateFlow<Set<String>>(emptySet())
+    val disabled: StateFlow<Set<String>> = _disabled
 
     private val _categories = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     val categories: StateFlow<Map<String, List<String>>> = _categories
@@ -53,22 +71,42 @@ object AppRepository {
 
     private val mutex = Mutex()
     private var loaded = false
+    private var loadedWithShizuku = false
     private var config = ToolboxConfig()
 
     fun entry(packageName: String): AppEntry? = _apps.value.find { it.packageName == packageName }
 
+    private fun homePackage(context: Context): String? = try {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun isCriticalPackage(self: String, pkg: String, home: String?): Boolean =
+        pkg == self || pkg in CRITICAL_PACKAGES || pkg == home
+
+    fun isCritical(context: Context, pkg: String): Boolean =
+        isCriticalPackage(context.packageName, pkg, homePackage(context))
+
+    private fun needsReload(force: Boolean): Boolean =
+        force || (ShizukuState.ready.value && !loadedWithShizuku)
+
     suspend fun load(context: Context, force: Boolean = false) {
-        if (loaded && !force) return
+        if (loaded && !needsReload(force)) return
         mutex.withLock {
-            if (loaded && !force) return
+            if (loaded && !needsReload(force)) return
             _loading.value = true
             try {
                 withContext(Dispatchers.IO) {
                     config = Config.load(context)
                     publishConfig()
-                    _apps.value = readApps(context)
-                    refreshFrozen()
                 }
+                withContext(Dispatchers.IO) {
+                    _apps.value = readApps(context)
+                    refreshFrozen(context)
+                }
+                loadedWithShizuku = ShizukuState.ready.value
             } finally {
                 _loading.value = false
                 loaded = true
@@ -81,29 +119,44 @@ object AppRepository {
         _frozen.value = config.frozen.toSet()
     }
 
-    private fun refreshFrozen() {
-        if (!ShizukuState.ready.value) {
-            _frozen.value = config.frozen.toSet()
-            return
-        }
+    private fun queryDisabled(): Set<String>? {
         val res = Shell.run("pm list packages -d")
-        if (!res.ok) {
-            _frozen.value = config.frozen.toSet()
-            return
-        }
-        val disabled = res.lines
+        if (!res.ok) return null
+        return res.lines
             .filter { it.startsWith("package:") }
             .map { it.removePrefix("package:").trim() }
             .toSet()
-        config.frozen.clear()
-        config.frozen.addAll(disabled)
-        _frozen.value = disabled
+    }
+
+    private fun refreshFrozen(context: Context) {
+        val own = config.frozen.toSet()
+        if (!ShizukuState.ready.value) {
+            _frozen.value = own
+            _disabled.value = emptySet()
+            return
+        }
+        val disabledNow = queryDisabled()
+        if (disabledNow == null) {
+            _frozen.value = own
+            _disabled.value = emptySet()
+            return
+        }
+        val frozenNow = own.intersect(disabledNow)
+        val other = disabledNow - frozenNow
+        if (frozenNow != own) {
+            config.frozen.clear()
+            config.frozen.addAll(frozenNow)
+            Config.save(context, config)
+        }
+        _frozen.value = frozenNow
+        _disabled.value = other
     }
 
     private fun readApps(context: Context): List<AppEntry> {
         val pm = context.packageManager
         val packages = pm.getInstalledPackages(0)
         val stats = readStats(context, packages.map { it.packageName })
+        val home = homePackage(context)
         val result = ArrayList<AppEntry>(packages.size)
         for (pi in packages) {
             val info = pi.applicationInfo ?: continue
@@ -129,7 +182,8 @@ object AppRepository {
                     installedAt = pi.firstInstallTime,
                     updatedAt = pi.lastUpdateTime,
                     targetSdk = info.targetSdkVersion,
-                    apkPath = info.sourceDir
+                    apkPath = info.sourceDir,
+                    critical = isCriticalPackage(context.packageName, pkg, home)
                 )
             )
         }
@@ -188,20 +242,61 @@ object AppRepository {
 
     suspend fun setFrozen(context: Context, pkg: String, freeze: Boolean): ShellResult {
         if (!Shell.isPackage(pkg)) return ShellResult(false, "Paquete inválido")
-        val cmd = if (freeze) "pm disable-user --user 0 $pkg" else "pm enable $pkg"
+        if (freeze && isCritical(context, pkg)) return ShellResult(false, "App crítica: no se puede congelar")
+        val cmd = if (freeze) "pm disable-user --user 0 $pkg" else "pm enable --user 0 $pkg"
         val res = withContext(Dispatchers.IO) { Shell.run(cmd) }
         val success = res.ok && !res.out.contains("Exception") && !res.out.contains("Error")
         if (success) {
             if (freeze) config.frozen.add(pkg) else config.frozen.remove(pkg)
-            Config.save(context, config)
+            withContext(Dispatchers.IO) { Config.save(context, config) }
             _frozen.value = config.frozen.toSet()
+            _disabled.value = _disabled.value - pkg
         }
         return ShellResult(success, res.out)
+    }
+
+    suspend fun setFrozenMany(context: Context, pkgs: List<String>, freeze: Boolean): Int {
+        val candidates = pkgs
+            .filter { Shell.isPackage(it) }
+            .filter { !freeze || !isCritical(context, it) }
+            .distinct()
+        if (candidates.isEmpty()) return 0
+        val command = candidates.joinToString(" ; ") {
+            if (freeze) "pm disable-user --user 0 $it" else "pm enable --user 0 $it"
+        }
+        val timeout = 20L + candidates.size * 2L
+        withContext(Dispatchers.IO) { Shell.run(command, timeoutSeconds = timeout) }
+        val disabledNow = withContext(Dispatchers.IO) { queryDisabled() } ?: return 0
+        var ok = 0
+        if (freeze) {
+            for (p in candidates) {
+                if (p in disabledNow) {
+                    config.frozen.add(p)
+                    ok++
+                }
+            }
+        } else {
+            for (p in candidates) {
+                if (p !in disabledNow && config.frozen.remove(p)) ok++
+            }
+        }
+        withContext(Dispatchers.IO) { Config.save(context, config) }
+        _frozen.value = config.frozen.toSet()
+        _disabled.value = disabledNow - config.frozen
+        return ok
     }
 
     suspend fun forceStop(pkg: String): ShellResult {
         if (!Shell.isPackage(pkg)) return ShellResult(false, "Paquete inválido")
         return withContext(Dispatchers.IO) { Shell.run("am force-stop $pkg") }
+    }
+
+    suspend fun clearData(context: Context, pkg: String): ShellResult {
+        if (!Shell.isPackage(pkg)) return ShellResult(false, "Paquete inválido")
+        val res = withContext(Dispatchers.IO) { Shell.run("pm clear $pkg") }
+        val success = res.ok && res.out.contains("Success")
+        if (success) load(context, force = true)
+        return ShellResult(success, res.out)
     }
 
     suspend fun uninstallUser(context: Context, pkg: String): ShellResult {
@@ -211,8 +306,9 @@ object AppRepository {
         if (success) {
             config.frozen.remove(pkg)
             config.categories.values.forEach { it.remove(pkg) }
-            Config.save(context, config)
+            withContext(Dispatchers.IO) { Config.save(context, config) }
             _apps.value = _apps.value.filter { it.packageName != pkg }
+            _disabled.value = _disabled.value - pkg
             publishConfig()
         }
         return ShellResult(success, res.out)
@@ -240,37 +336,37 @@ object AppRepository {
         return if (res.ok) "Exportado a Descargas/Toolbox/${safe}_$pkg" else res.out
     }
 
-    fun createCategory(context: Context, name: String) {
-        if (name.isBlank() || config.categories.containsKey(name)) return
-        config.categories[name] = mutableListOf()
-        Config.save(context, config)
+    private suspend fun saveAndPublish(context: Context) {
+        withContext(Dispatchers.IO) { Config.save(context, config) }
         publishConfig()
     }
 
-    fun renameCategory(context: Context, oldName: String, newName: String) {
+    suspend fun createCategory(context: Context, name: String) {
+        if (name.isBlank() || config.categories.containsKey(name)) return
+        config.categories[name] = mutableListOf()
+        saveAndPublish(context)
+    }
+
+    suspend fun renameCategory(context: Context, oldName: String, newName: String) {
         if (newName.isBlank() || oldName == newName) return
         val apps = config.categories.remove(oldName) ?: return
         config.categories[newName] = apps
-        Config.save(context, config)
-        publishConfig()
+        saveAndPublish(context)
     }
 
-    fun deleteCategory(context: Context, name: String) {
+    suspend fun deleteCategory(context: Context, name: String) {
         config.categories.remove(name)
-        Config.save(context, config)
-        publishConfig()
+        saveAndPublish(context)
     }
 
-    fun addToCategory(context: Context, category: String, pkg: String) {
+    suspend fun addToCategory(context: Context, category: String, pkg: String) {
         val list = config.categories.getOrPut(category) { mutableListOf() }
         if (!list.contains(pkg)) list.add(pkg)
-        Config.save(context, config)
-        publishConfig()
+        saveAndPublish(context)
     }
 
-    fun removeFromCategory(context: Context, category: String, pkg: String) {
+    suspend fun removeFromCategory(context: Context, category: String, pkg: String) {
         config.categories[category]?.remove(pkg)
-        Config.save(context, config)
-        publishConfig()
+        saveAndPublish(context)
     }
 }

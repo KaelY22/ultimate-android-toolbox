@@ -1,12 +1,17 @@
 package com.kaely22.toolbox.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,12 +21,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
@@ -30,6 +37,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,17 +49,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kaely22.toolbox.core.Fmt
-import com.kaely22.toolbox.core.Shell
+import com.kaely22.toolbox.core.ShizukuState
 import com.kaely22.toolbox.data.AppEntry
 import com.kaely22.toolbox.data.AppRepository
 import kotlinx.coroutines.launch
+
+private fun detailToast(context: Context, msg: String) {
+    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,10 +77,14 @@ fun AppDetailScreen(packageName: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val apps by AppRepository.apps.collectAsState()
     val frozen by AppRepository.frozen.collectAsState()
+    val disabled by AppRepository.disabled.collectAsState()
+    val categories by AppRepository.categories.collectAsState()
     val loading by AppRepository.loading.collectAsState()
+    val ready by ShizukuState.ready.collectAsState()
     val entry = apps.find { it.packageName == packageName }
+    var confirm by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(packageName) { AppRepository.load(context) }
+    LaunchedEffect(packageName, ready) { AppRepository.load(context) }
 
     Scaffold(
         topBar = {
@@ -84,6 +106,7 @@ fun AppDetailScreen(packageName: String, onBack: () -> Unit) {
             return@Scaffold
         }
         val isFrozen = entry.packageName in frozen
+        val isDisabled = entry.packageName in disabled
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -92,63 +115,89 @@ fun AppDetailScreen(packageName: String, onBack: () -> Unit) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            AppHeader(entry)
+            AppHeader(entry, isFrozen, isDisabled)
             StorageSection(entry)
             ActionGrid(
                 entry = entry,
                 isFrozen = isFrozen,
+                isDisabled = isDisabled,
                 onToggleFreeze = {
-                    scope.launch {
-                        val res = AppRepository.setFrozen(context, entry.packageName, !isFrozen)
-                        Toast.makeText(
-                            context,
-                            if (res.ok) (if (isFrozen) "Descongelada" else "Congelada") else res.out.take(80),
-                            Toast.LENGTH_SHORT
-                        ).show()
+                    when {
+                        isFrozen -> scope.launch {
+                            val res = AppRepository.setFrozen(context, entry.packageName, false)
+                            detailToast(context, if (res.ok) "Descongelada" else res.out.take(80))
+                        }
+                        isDisabled -> detailToast(context, "Deshabilitada fuera de Toolbox")
+                        entry.critical -> detailToast(context, "App crítica: no se puede congelar")
+                        else -> scope.launch {
+                            val res = AppRepository.setFrozen(context, entry.packageName, true)
+                            detailToast(context, if (res.ok) "Congelada" else res.out.take(80))
+                        }
                     }
                 },
                 onForceStop = {
                     scope.launch {
                         val res = AppRepository.forceStop(entry.packageName)
-                        Toast.makeText(context, if (res.ok) "Cerrada" else res.out.take(80), Toast.LENGTH_SHORT).show()
+                        detailToast(context, if (res.ok) "Cerrada" else res.out.take(80))
                     }
                 },
                 onExport = {
                     scope.launch {
                         val msg = AppRepository.exportApk(context, entry.packageName)
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        detailToast(context, msg)
                     }
                 },
-                onClearData = {
-                    scope.launch {
-                        val res = Shell.run("pm clear ${entry.packageName}")
-                        Toast.makeText(context, if (res.ok) "Datos limpios" else res.out.take(80), Toast.LENGTH_SHORT).show()
-                    }
-                },
-                onUninstall = {
-                    scope.launch {
-                        val res = AppRepository.uninstallUser(context, entry.packageName)
-                        if (res.ok) {
-                            Toast.makeText(context, "Desinstalada", Toast.LENGTH_SHORT).show()
-                            onBack()
-                        } else {
-                            Toast.makeText(context, res.out.take(80), Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                },
+                onClearData = { confirm = "clear" },
+                onUninstall = { confirm = "uninstall" },
                 onOpenSettings = {
                     val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                     intent.data = Uri.parse("package:${entry.packageName}")
                     context.startActivity(intent)
                 }
             )
+            CategoriesSection(packageName = entry.packageName, categories = categories)
             InfoSection(entry)
         }
+    }
+
+    when (confirm) {
+        "clear" -> ConfirmDialog(
+            title = "Limpiar datos",
+            text = "Se borrarán todos los datos de ${entry?.label ?: packageName}. La app no se desinstala.",
+            confirmLabel = "Limpiar",
+            danger = true,
+            onConfirm = {
+                scope.launch {
+                    val res = AppRepository.clearData(context, packageName)
+                    detailToast(context, if (res.ok) "Datos limpios" else res.out.take(80))
+                }
+            },
+            onDismiss = { confirm = null }
+        )
+        "uninstall" -> ConfirmDialog(
+            title = "Desinstalar",
+            text = "Se desinstalará ${entry?.label ?: packageName} para el usuario 0.",
+            confirmLabel = "Desinstalar",
+            danger = true,
+            onConfirm = {
+                scope.launch {
+                    val res = AppRepository.uninstallUser(context, packageName)
+                    if (res.ok) {
+                        detailToast(context, "Desinstalada")
+                        onBack()
+                    } else {
+                        detailToast(context, res.out.take(80))
+                    }
+                }
+            },
+            onDismiss = { confirm = null }
+        )
     }
 }
 
 @Composable
-private fun AppHeader(app: AppEntry) {
+private fun AppHeader(app: AppEntry, isFrozen: Boolean, isDisabled: Boolean) {
+    val context = LocalContext.current
     ToolboxCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -158,16 +207,51 @@ private fun AppHeader(app: AppEntry) {
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(app.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    app.packageName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    "v${app.versionName.ifEmpty { "?" }}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        app.packageName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    IconButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("package", app.packageName))
+                            detailToast(context, "Paquete copiado")
+                        },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            Icons.Filled.ContentCopy,
+                            contentDescription = "Copiar paquete",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "v${app.versionName.ifEmpty { "?" }}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (isFrozen) {
+                        Text(
+                            " · Congelada",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else if (isDisabled) {
+                        Text(
+                            " · Deshabilitada",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                }
             }
         }
     }
@@ -182,7 +266,7 @@ private fun StorageSection(app: AppEntry) {
             StatRow("Datos", Fmt.size(app.dataBytes))
             StatRow("Caché", Fmt.size(app.cacheBytes))
             StatRow("Externos", Fmt.size(app.extBytes))
-            androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
             StatRow("Total", Fmt.size(app.totalBytes), bold = true)
         }
     }
@@ -209,6 +293,7 @@ private fun StatRow(label: String, value: String, bold: Boolean = false) {
 private fun ActionGrid(
     entry: AppEntry,
     isFrozen: Boolean,
+    isDisabled: Boolean,
     onToggleFreeze: () -> Unit,
     onForceStop: () -> Unit,
     onExport: () -> Unit,
@@ -219,7 +304,11 @@ private fun ActionGrid(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionButton(
-                label = if (isFrozen) "Descongelar" else "Congelar",
+                label = when {
+                    isFrozen -> "Descongelar"
+                    isDisabled -> "Deshabilitada"
+                    else -> "Congelar"
+                },
                 icon = Icons.Filled.AcUnit,
                 modifier = Modifier.weight(1f),
                 onClick = onToggleFreeze
@@ -266,7 +355,7 @@ private fun ActionGrid(
 @Composable
 private fun ActionButton(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     modifier: Modifier = Modifier,
     danger: Boolean = false,
     onClick: () -> Unit
@@ -276,13 +365,51 @@ private fun ActionButton(
     Button(
         onClick = onClick,
         modifier = modifier.height(52.dp),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = content),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)
+        contentPadding = PaddingValues(horizontal = 8.dp)
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CategoriesSection(packageName: String, categories: Map<String, List<String>>) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    ToolboxCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Categorías", fontWeight = FontWeight.Bold)
+            if (categories.isEmpty()) {
+                Text(
+                    "No hay categorías. Créalas en la pestaña Freezer.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    categories.forEach { (name, pkgs) ->
+                        val selected = pkgs.contains(packageName)
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                scope.launch {
+                                    if (selected) AppRepository.removeFromCategory(context, name, packageName)
+                                    else AppRepository.addToCategory(context, name, packageName)
+                                }
+                            },
+                            label = { Text(name) }
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -16,17 +16,17 @@
 | File | Role |
 |---|---|
 | `MainActivity.kt` | Compose entry + NavHost (routes: home, settings, permissions, apps, app/{pkg}, sys_actions, terminal) |
-| `core/Shell.kt` | `Shell.run(cmd, timeout)` through reflection on `Shizuku.newProcess`; `ShellResult(ok, out)` + `isPackage` |
+| `core/Shell.kt` | `Shell.run(cmd, timeout)` through reflection on `Shizuku.newProcess`; `ShellResult(ok, out)` + `isPackage`; stdout/stderr drained on threads so the timeout actually kills hung commands |
 | `core/ShizukuState.kt` | `object` with `StateFlow<Boolean> ready`, binder/permission listeners and `requestPermission()` (code 1001) |
-| `core/Theme.kt` | `ToolboxTheme` graphite/emerald (darkColorScheme) |
+| `core/Theme.kt` | `ToolboxTheme` graphite/violet (darkColorScheme) |
 | `core/Modules.kt` | `Modules.all` registry (id, title, subtitle, icon, group, needsShizuku); groups APPS/SISTEMA/HERRAMIENTAS |
 | `core/Fmt.kt` | `Fmt.size` and `Fmt.date` |
-| `data/AppRepository.kt` | `object` with `StateFlow` for apps/frozen/categories/loading; `load(ctx, force)`, real stats, freezer, force-stop, uninstall, export, category CRUD |
+| `data/AppRepository.kt` | `object` with `StateFlow` for apps/frozen/disabled/categories/loading; `load(ctx, force)` (auto-reloads when Shizuku becomes ready), real stats, freezer vs disabled-outside-Toolbox, `setFrozenMany`, `clearData`, `isCritical`, force-stop, uninstall, export, suspend category CRUD |
 | `data/Config.kt` | `ToolboxConfig` (categories + frozen) in `filesDir/config.json` |
-| `ui/Common.kt` | `ToolboxCard`, `SectionTitle`, `AppIcon` |
+| `ui/Common.kt` | `ToolboxCard`, `SectionTitle`, `ConfirmDialog`, `AppIcon` (LruCache icon cache) |
 | `ui/HomeScreen.kt` | Shizuku banner, tiles (RAM, free, battery, Android), modules by group |
-| `ui/AppsScreen.kt` | Apps tabs (search, filter, order, compact row with freeze and menu) and Freezer (categories, LazyHorizontalGrid 2 rows) |
-| `ui/AppDetailScreen.kt` | Storage breakdown, actions and system info |
+| `ui/AppsScreen.kt` | Apps tabs (filter/query/sort/scroll state hoisted in `AppsScreen` with `rememberSaveable`, loading spinner in top bar) and Freezer (categories, LazyHorizontalGrid 2 rows, works before the full app list loads) |
+| `ui/AppDetailScreen.kt` | Storage breakdown, actions (destructive ones with confirmation), categories chips, copy package, system info |
 | `ui/PermissionsScreen.kt` | Shizuku, Usage access, All files + `hasUsageAccess()` |
 | `ui/SettingsScreen.kt` · `SystemActionsScreen.kt` · `TerminalScreen.kt` | Settings · system actions · terminal |
 
@@ -55,8 +55,9 @@ Target architecture: `ModuleRegistry` (a single list generates Home and NavHost)
 
 **Size bug (root cause)**: `StorageStatsManager` was removed because it threw `SecurityException` — the `PACKAGE_USAGE_STATS` appop was never granted (`ShizukuHelper.grantUsageStats` exists but nobody calls it). Fix: auto-grant the appop with Shizuku on startup and use `queryStatsForPackage` (which is what Settings uses); fall back to a single parsed `dumpsys diskstats`.
 
-## STATUS (2026-12-17)
+## STATUS (2026-12-24)
 
+- **v1.2.0 app manager polish (versionCode 4)**: Shell timeout actually works (readers on threads, `destroyForcibly`); freezer distinguishes Toolbox-frozen (`pm disable-user --user 0` / `pm enable --user 0`) from disabled-outside-Toolbox (`disabled` flow, shown as "Deshabilitada"), adding `lock` icon and "Habilitar app" with confirm; critical packages blocked (SystemUI, launcher resolved via HOME intent, settings, phone, installers, bluetooth, networkstack, own package); confirmations for clear data/uninstall; batch freeze-all uses one shell call; clear data reloads stats; auto-reload when Shizuku becomes ready (`loadedWithShizuku`); filter Congeladas/Deshabilitadas; query/filter/sort/scroll survive tab switch; spinner while refreshing; Freezer renders from config before apps finish loading; icon LruCache; detail shows categories chips + copy package; purple theme (graphite #0C0A12 + violet #9D7BFF).
 - **v1.1.0 rewrite (versionCode 3)** — release `v1.0.29`. New core (`core/`), `AppRepository` with real sizes (StorageStatsManager + auto-grant `appops set <pkg> GET_USAGE_STATS allow`; fallback to a single `dumpsys diskstats`), observable `ShizukuState`, graphite/emerald theme, Config with org.json, Gson/Coil/ViewModels/setup.py removed.
 - App manager finished: compact list with search/filters/order, direct and menu freeze, Freezer with categories, detail with breakdown and actions (freeze, force-stop, export APK with splits, clear data, Android settings, uninstall user 0).
 - Permissions: `StorageStats.getExternalCacheBytes` is the only external value the API exposes (there is no `externalDataBytes`).

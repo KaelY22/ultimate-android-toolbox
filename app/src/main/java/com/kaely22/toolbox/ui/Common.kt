@@ -1,5 +1,6 @@
 package com.kaely22.toolbox.ui
 
+import android.util.LruCache
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -11,11 +12,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -31,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private val iconCache = LruCache<String, ImageBitmap>(300)
 
 @Composable
 fun ToolboxCard(
@@ -70,12 +75,45 @@ fun SectionTitle(text: String) {
 }
 
 @Composable
+fun ConfirmDialog(
+    title: String,
+    text: String,
+    confirmLabel: String,
+    danger: Boolean = false,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = {
+            TextButton(onClick = {
+                onConfirm()
+                onDismiss()
+            }) {
+                Text(
+                    confirmLabel,
+                    color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar") }
+        }
+    )
+}
+
+@Composable
 fun AppIcon(pkg: String, size: Dp = 42.dp) {
     val context = LocalContext.current
-    val icon by produceState<ImageBitmap?>(initialValue = null, pkg) {
+    val icon by produceState<ImageBitmap?>(initialValue = iconCache.get(pkg), pkg) {
+        if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
             try {
-                context.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap()
+                context.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap().also {
+                    iconCache.put(pkg, it)
+                }
             } catch (e: Exception) {
                 null
             }
