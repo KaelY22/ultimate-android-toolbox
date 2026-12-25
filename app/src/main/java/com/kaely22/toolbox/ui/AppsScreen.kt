@@ -82,6 +82,7 @@ import com.kaely22.toolbox.core.Fmt
 import com.kaely22.toolbox.core.ShizukuState
 import com.kaely22.toolbox.data.AppEntry
 import com.kaely22.toolbox.data.AppRepository
+import com.kaely22.toolbox.data.RemovedEntry
 import kotlinx.coroutines.launch
 
 private fun toast(context: Context, msg: String) {
@@ -96,6 +97,7 @@ fun AppsScreen(onBack: () -> Unit, onOpenDetail: (String) -> Unit) {
     val apps by AppRepository.apps.collectAsState()
     val frozen by AppRepository.frozen.collectAsState()
     val disabled by AppRepository.disabled.collectAsState()
+    val removed by AppRepository.removed.collectAsState()
     val categories by AppRepository.categories.collectAsState()
     val loading by AppRepository.loading.collectAsState()
     val ready by ShizukuState.ready.collectAsState()
@@ -156,6 +158,7 @@ fun AppsScreen(onBack: () -> Unit, onOpenDetail: (String) -> Unit) {
                             apps = apps,
                             frozen = frozen,
                             disabled = disabled,
+                            removed = removed,
                             listState = listState,
                             query = query,
                             onQuery = { query = it },
@@ -255,6 +258,7 @@ private fun AppsTab(
     apps: List<AppEntry>,
     frozen: Set<String>,
     disabled: Set<String>,
+    removed: List<RemovedEntry>,
     listState: LazyListState,
     query: String,
     onQuery: (String) -> Unit,
@@ -287,6 +291,14 @@ private fun AppsTab(
             .toList()
     }
 
+    val filteredRemoved = remember(removed, query, filter) {
+        if (filter != 5) emptyList()
+        else {
+            val q = query.trim()
+            removed.filter { it.label.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true) }
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -312,6 +324,7 @@ private fun AppsTab(
                     DropdownMenuItem(text = { Text(if (filter == 2) "✓ Solo sistema" else "Solo sistema") }, onClick = { onFilter(2); showFilters = false })
                     DropdownMenuItem(text = { Text(if (filter == 3) "✓ Congeladas" else "Congeladas") }, onClick = { onFilter(3); showFilters = false })
                     DropdownMenuItem(text = { Text(if (filter == 4) "✓ Deshabilitadas" else "Deshabilitadas") }, onClick = { onFilter(4); showFilters = false })
+                    DropdownMenuItem(text = { Text(if (filter == 5) "✓ Desinstaladas" else "Desinstaladas") }, onClick = { onFilter(5); showFilters = false })
                     HorizontalDivider()
                     DropdownMenuItem(text = { Text(if (sortBySize) "✓ Por tamaño" else "Por tamaño") }, onClick = { onSort(true); showFilters = false })
                     DropdownMenuItem(text = { Text(if (!sortBySize) "✓ Por nombre" else "Por nombre") }, onClick = { onSort(false); showFilters = false })
@@ -319,7 +332,8 @@ private fun AppsTab(
             }
         }
         Text(
-            text = "${filtered.size} apps · ${Fmt.size(filtered.sumOf { it.totalBytes })}",
+            text = if (filter == 5) "${filteredRemoved.size} apps desinstaladas"
+            else "${filtered.size} apps · ${Fmt.size(filtered.sumOf { it.totalBytes })}",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp)
@@ -331,16 +345,91 @@ private fun AppsTab(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            items(filtered, key = { it.packageName }) { app ->
-                AppRow(
-                    app = app,
-                    isFrozen = app.packageName in frozen,
-                    isDisabled = app.packageName in disabled,
-                    onOpenDetail = onOpenDetail,
-                    onAddToCategory = onAddToCategory
+            if (filter == 5) {
+                if (filteredRemoved.isEmpty()) {
+                    item(key = "removed-empty") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "Sin apps desinstaladas",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                items(filteredRemoved, key = { "removed-${it.packageName}" }) { entry ->
+                    RemovedRow(entry)
+                }
+            } else {
+                items(filtered, key = { it.packageName }) { app ->
+                    AppRow(
+                        app = app,
+                        isFrozen = app.packageName in frozen,
+                        isDisabled = app.packageName in disabled,
+                        onOpenDetail = onOpenDetail,
+                        onAddToCategory = onAddToCategory
+                    )
+                }
+            }
+            item(key = "spacer") { Spacer(modifier = Modifier.height(16.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun RemovedRow(entry: RemovedEntry) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    ToolboxCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppIcon(entry.packageName, 42.dp)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    entry.label,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    entry.packageName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    if (entry.isSystem) "Desinstalada · usuario 0" else "Desinstalada",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary
                 )
             }
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+            TextButton(
+                onClick = {
+                    if (busy) return@TextButton
+                    busy = true
+                    scope.launch {
+                        val res = AppRepository.restoreApp(context, entry.packageName)
+                        toast(context, if (res.ok) "Reinstalada" else res.out.take(80))
+                        busy = false
+                    }
+                },
+                enabled = !busy
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Reinstalar")
+                }
+            }
         }
     }
 }
@@ -485,9 +574,13 @@ private fun AppRow(
                     )
                     HorizontalDivider()
                     DropdownMenuItem(
-                        text = { Text("Desinstalar (user 0)") },
+                        text = { Text(if (app.isSystem) "Desinstalar (usuario 0)" else "Desinstalar") },
                         leadingIcon = { Icon(Icons.Filled.Delete, null) },
-                        onClick = { menu = false; confirm = "uninstall" }
+                        onClick = {
+                            menu = false
+                            if (app.critical) toast(context, "App crítica: no se puede desinstalar")
+                            else confirm = "uninstall"
+                        }
                     )
                 }
             }
@@ -510,13 +603,19 @@ private fun AppRow(
         )
         "uninstall" -> ConfirmDialog(
             title = "Desinstalar",
-            text = "Se desinstalará ${app.label} para el usuario 0.",
+            text = if (app.isSystem) "Se desinstalará ${app.label} para el usuario 0. Podrás recuperarla desde el filtro Desinstaladas."
+            else "Se desinstalará ${app.label} por completo, con sus datos.",
             confirmLabel = "Desinstalar",
             danger = true,
             onConfirm = {
                 scope.launch {
-                    val res = AppRepository.uninstallUser(context, app.packageName)
-                    toast(context, if (res.ok) "Desinstalada" else res.out.take(80))
+                    val res = AppRepository.uninstall(context, app.packageName)
+                    val msg = when {
+                        !res.ok -> res.out.take(80)
+                        app.isSystem -> "Desinstalada · recuperable en Desinstaladas"
+                        else -> "Desinstalada"
+                    }
+                    toast(context, msg)
                 }
             },
             onDismiss = { confirm = null }

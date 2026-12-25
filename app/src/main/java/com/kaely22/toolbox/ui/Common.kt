@@ -1,5 +1,6 @@
 package com.kaely22.toolbox.ui
 
+import android.content.pm.PackageManager
 import android.util.LruCache
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -111,9 +112,13 @@ fun AppIcon(pkg: String, size: Dp = 42.dp) {
         if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
             try {
-                context.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap().also {
-                    iconCache.put(pkg, it)
+                val pm = context.packageManager
+                val icon = try {
+                    pm.getApplicationIcon(pkg)
+                } catch (e: Exception) {
+                    pm.getApplicationIcon(pm.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES))
                 }
+                icon.toBitmap(96, 96).asImageBitmap().also { iconCache.put(pkg, it) }
             } catch (e: Exception) {
                 null
             }

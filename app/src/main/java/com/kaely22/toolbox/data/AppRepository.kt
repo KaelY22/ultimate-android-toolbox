@@ -39,6 +39,12 @@ data class AppEntry(
     val sizeText: String get() = Fmt.size(totalBytes)
 }
 
+data class RemovedEntry(
+    val packageName: String,
+    val label: String,
+    val isSystem: Boolean
+)
+
 private data class RawStats(val app: Long, val data: Long, val cache: Long, val ext: Long)
 
 private val CRITICAL_PACKAGES = setOf(
@@ -62,6 +68,9 @@ object AppRepository {
 
     private val _disabled = MutableStateFlow<Set<String>>(emptySet())
     val disabled: StateFlow<Set<String>> = _disabled
+
+    private val _removed = MutableStateFlow<List<RemovedEntry>>(emptyList())
+    val removed: StateFlow<List<RemovedEntry>> = _removed
 
     private val _categories = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     val categories: StateFlow<Map<String, List<String>>> = _categories
@@ -104,6 +113,7 @@ object AppRepository {
                 }
                 withContext(Dispatchers.IO) {
                     _apps.value = readApps(context)
+                    _removed.value = readRemoved(context, _apps.value)
                     refreshFrozen(context)
                 }
                 loadedWithShizuku = ShizukuState.ready.value
@@ -188,6 +198,35 @@ object AppRepository {
             )
         }
         return result
+    }
+
+    private fun readRemoved(context: Context, apps: List<AppEntry>): List<RemovedEntry> {
+        val installed = apps.mapTo(HashSet()) { it.packageName }
+        val pm = context.packageManager
+        val packages = try {
+            pm.getInstalledPackages(PackageManager.MATCH_UNINSTALLED_PACKAGES)
+        } catch (e: Exception) {
+            return emptyList()
+        }
+        val result = ArrayList<RemovedEntry>()
+        for (pi in packages) {
+            val pkg = pi.packageName
+            if (pkg in installed) continue
+            val info = pi.applicationInfo
+            val label = try {
+                if (info != null) pm.getApplicationLabel(info).toString() else pkg
+            } catch (e: Exception) {
+                pkg
+            }
+            result.add(
+                RemovedEntry(
+                    packageName = pkg,
+                    label = label,
+                    isSystem = info == null || (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                )
+            )
+        }
+        return result.sortedBy { it.label.lowercase() }
     }
 
     private fun readStats(context: Context, names: List<String>): Map<String, RawStats> {
@@ -299,9 +338,17 @@ object AppRepository {
         return ShellResult(success, res.out)
     }
 
-    suspend fun uninstallUser(context: Context, pkg: String): ShellResult {
+    suspend fun uninstall(context: Context, pkg: String): ShellResult {
         if (!Shell.isPackage(pkg)) return ShellResult(false, "Paquete inválido")
-        val res = withContext(Dispatchers.IO) { Shell.run("pm uninstall --user 0 $pkg") }
+        if (isCritical(context, pkg)) return ShellResult(false, "App crítica: no se puede desinstalar")
+        val existing = entry(pkg)
+        val isSystem = existing?.isSystem ?: try {
+            (context.packageManager.getApplicationInfo(pkg, 0).flags and ApplicationInfo.FLAG_SYSTEM) != 0
+        } catch (e: Exception) {
+            false
+        }
+        val cmd = if (isSystem) "pm uninstall --user 0 $pkg" else "pm uninstall $pkg"
+        val res = withContext(Dispatchers.IO) { Shell.run(cmd) }
         val success = res.ok && res.out.contains("Success")
         if (success) {
             config.frozen.remove(pkg)
@@ -310,7 +357,20 @@ object AppRepository {
             _apps.value = _apps.value.filter { it.packageName != pkg }
             _disabled.value = _disabled.value - pkg
             publishConfig()
+            if (isSystem) {
+                val label = existing?.label ?: pkg
+                _removed.value = (_removed.value.filter { it.packageName != pkg } + RemovedEntry(pkg, label, true))
+                    .sortedBy { it.label.lowercase() }
+            }
         }
+        return ShellResult(success, res.out)
+    }
+
+    suspend fun restoreApp(context: Context, pkg: String): ShellResult {
+        if (!Shell.isPackage(pkg)) return ShellResult(false, "Paquete inválido")
+        val res = withContext(Dispatchers.IO) { Shell.run("pm install-existing --user 0 $pkg") }
+        val success = res.ok && !res.out.contains("Failure") && !res.out.contains("Exception")
+        if (success) load(context, force = true)
         return ShellResult(success, res.out)
     }
 

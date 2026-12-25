@@ -148,7 +148,10 @@ fun AppDetailScreen(packageName: String, onBack: () -> Unit) {
                     }
                 },
                 onClearData = { confirm = "clear" },
-                onUninstall = { confirm = "uninstall" },
+                onUninstall = {
+                    if (entry.critical) detailToast(context, "App crítica: no se puede desinstalar")
+                    else confirm = "uninstall"
+                },
                 onOpenSettings = {
                     val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                     intent.data = Uri.parse("package:${entry.packageName}")
@@ -176,12 +179,13 @@ fun AppDetailScreen(packageName: String, onBack: () -> Unit) {
         )
         "uninstall" -> ConfirmDialog(
             title = "Desinstalar",
-            text = "Se desinstalará ${entry?.label ?: packageName} para el usuario 0.",
+            text = if (entry?.isSystem == true) "Se desinstalará ${entry?.label ?: packageName} para el usuario 0. Podrás recuperarla desde el filtro Desinstaladas."
+            else "Se desinstalará ${entry?.label ?: packageName} por completo, con sus datos.",
             confirmLabel = "Desinstalar",
             danger = true,
             onConfirm = {
                 scope.launch {
-                    val res = AppRepository.uninstallUser(context, packageName)
+                    val res = AppRepository.uninstall(context, packageName)
                     if (res.ok) {
                         detailToast(context, "Desinstalada")
                         onBack()
