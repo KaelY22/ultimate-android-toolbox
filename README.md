@@ -17,7 +17,7 @@ Personal Android app that bundles the system tools that normally require root, s
 - **Freezer**: freezes apps with `pm disable-user --user 0` so they stop consuming battery. Frozen (by Toolbox) and disabled outside Toolbox are tracked separately. Critical system packages (SystemUI, launcher, settings, phone, installers...) are protected.
 - **Uninstall**: user apps are removed completely (`pm uninstall`); system apps are removed for user 0 (`pm uninstall --user 0`) and can be restored from the "Desinstaladas" filter (`pm install-existing --user 0`).
 - Per-app detail: storage breakdown, actions (freeze, force-stop, export APK, clear data, uninstall, Android settings), categories, package copy and confirmation for destructive actions.
-- **Inside the app detail**: runtime permissions with switches, read-only other permissions, AppOps with modes (allow/foreground/ignore/deny/default), and per-app controls: **internet firewall** (system chain, reapplied when Toolbox opens), **restrict background data**, **ignore battery optimization**, plus a **HiOS-only** section on TECNO/HiOS devices to allow the app in **Ultra Power Save**.
+- **Inside the app detail**: runtime permissions with switches, read-only other permissions, AppOps with modes (allow/foreground/ignore/deny/default), and per-app controls: **internet firewall** (system chain, reapplied when Toolbox opens), **restrict background data**, **restrict background activity** (AppOps `RUN_ANY_IN_BACKGROUND`), **exclude from Doze** (deviceidle whitelist), plus a **HiOS-only** section on TECNO/HiOS devices with the **HiOS whitelist** (`os_whitelist_provider`) and a shortcut to HiOS **Ultra Power Save**.
 
 ### System
 - System actions through Shizuku (clear cache, force stop, uninstall, etc.).

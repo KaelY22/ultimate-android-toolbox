@@ -1,6 +1,7 @@
 package com.kaely22.toolbox.ui
 
 import android.content.Context
+import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -92,8 +93,9 @@ fun AppPermissionsSections(packageName: String, uid: Int) {
     var busyControl by remember { mutableStateOf<String?>(null) }
     var opDialog by remember { mutableStateOf<AppOpItem?>(null) }
     var restrictBg by remember { mutableStateOf(false) }
+    var restrictActivity by remember { mutableStateOf(false) }
     var batteryWhite by remember { mutableStateOf(false) }
-    var ultraPower by remember { mutableStateOf(false) }
+    var hiosWhite by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableIntStateOf(0) }
     val hios = remember { AppPermissionsRepository.isHios(context) }
 
@@ -108,16 +110,18 @@ fun AppPermissionsSections(packageName: String, uid: Int) {
             opsError = "Shizuku no está activo"
             opsLoading = false
             restrictBg = false
+            restrictActivity = false
             batteryWhite = false
-            ultraPower = false
+            hiosWhite = false
         } else {
             val loaded = AppPermissionsRepository.loadOps(context, packageName)
             ops = loaded.ops
             opsError = loaded.error
             opsLoading = false
             restrictBg = AppPermissionsRepository.isBackgroundRestricted(uid)
+            restrictActivity = AppPermissionsRepository.isBackgroundActivityRestricted(packageName)
             batteryWhite = AppPermissionsRepository.isBatteryWhitelisted(packageName)
-            ultraPower = if (hios) AppPermissionsRepository.isUltraPowerAllowed(packageName) else false
+            hiosWhite = if (hios) AppPermissionsRepository.isHiosWhitelisted(packageName) else false
         }
     }
 
@@ -223,8 +227,28 @@ fun AppPermissionsSections(packageName: String, uid: Int) {
                 )
                 HorizontalDivider()
                 ControlSwitchRow(
-                    title = "Ignorar optimización de batería",
-                    subtitle = "Permite ejecución en segundo plano sin restricciones",
+                    title = "Restringir actividad en segundo plano",
+                    subtitle = "AppOps RUN_ANY_IN_BACKGROUND: no ejecutar en segundo plano",
+                    checked = restrictActivity,
+                    enabled = ready && busyControl == null,
+                    onChange = { restricted ->
+                        busyControl = "activity"
+                        scope.launch {
+                            val res = AppPermissionsRepository.setBackgroundActivityRestricted(packageName, restricted)
+                            if (res.ok) {
+                                restrictActivity = restricted
+                                toast(context, if (restricted) "Actividad en segundo plano restringida" else "Actividad en segundo plano permitida")
+                            } else {
+                                toast(context, res.out.take(80))
+                            }
+                            busyControl = null
+                        }
+                    }
+                )
+                HorizontalDivider()
+                ControlSwitchRow(
+                    title = "Excluir de Doze",
+                    subtitle = "Whitelist de Doze (deviceidle): permite ejecutarse en reposo",
                     checked = batteryWhite,
                     enabled = ready && busyControl == null,
                     onChange = { white ->
@@ -248,17 +272,17 @@ fun AppPermissionsSections(packageName: String, uid: Int) {
             ToolboxCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
                     ControlSwitchRow(
-                        title = "Permitir en Ultra Power Save",
-                        subtitle = "HiOS: la app sigue disponible en el ahorro extremo",
-                        checked = ultraPower,
+                        title = "Whitelist de HiOS",
+                        subtitle = "Lista os_whitelist_provider para segundo plano",
+                        checked = hiosWhite,
                         enabled = ready && busyControl == null,
                         onChange = { allowed ->
-                            busyControl = "ultra"
+                            busyControl = "hios"
                             scope.launch {
-                                val res = AppPermissionsRepository.setUltraPowerAllowed(packageName, allowed)
+                                val res = AppPermissionsRepository.setHiosWhitelisted(packageName, allowed)
                                 if (res.ok) {
-                                    ultraPower = allowed
-                                    toast(context, if (allowed) "Permitida en Ultra Power Save" else "Quitada de Ultra Power Save")
+                                    hiosWhite = allowed
+                                    toast(context, if (allowed) "En whitelist de HiOS" else "Fuera de la whitelist de HiOS")
                                 } else {
                                     toast(context, res.out.take(80))
                                 }
@@ -266,6 +290,28 @@ fun AppPermissionsSections(packageName: String, uid: Int) {
                             }
                         }
                     )
+                    HorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Ultra Power Save", fontWeight = FontWeight.Bold)
+                            Text(
+                                "La lista de apps permitidas se edita en HiOS",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        TextButton(onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent("android.settings.TRAN_POWER_SAVE").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }.onFailure { toast(context, "No disponible en este sistema") }
+                        }) { Text("Abrir") }
+                    }
                 }
             }
         }

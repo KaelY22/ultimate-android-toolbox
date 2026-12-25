@@ -150,6 +150,26 @@ object AppPermissionsRepository {
         return ShellResult(ok, res.out.ifBlank { if (ok) "OK" else "Error" })
     }
 
+    suspend fun isBackgroundActivityRestricted(pkg: String): Boolean = withContext(Dispatchers.IO) {
+        if (!Shell.isPackage(pkg)) return@withContext false
+        val res = Shell.run("cmd appops get $pkg RUN_ANY_IN_BACKGROUND")
+        if (!res.ok) return@withContext false
+        val line = res.lines.firstOrNull { it.trim().startsWith("RUN_ANY_IN_BACKGROUND:") }
+        val mode = line?.substringAfter(':')?.trim()?.lowercase()
+        mode == "ignore" || mode == "deny"
+    }
+
+    suspend fun setBackgroundActivityRestricted(pkg: String, restricted: Boolean): ShellResult {
+        if (!Shell.isPackage(pkg)) return ShellResult(false, "Paquete inválido")
+        val mode = if (restricted) "ignore" else "allow"
+        val res = withContext(Dispatchers.IO) {
+            Shell.run("cmd appops set $pkg RUN_ANY_IN_BACKGROUND $mode")
+        }
+        val failed = res.out.contains("Exception") || res.out.contains("Error") || res.out.contains("Failure")
+        val ok = res.ok && !failed
+        return ShellResult(ok, res.out.ifBlank { if (ok) "OK" else "Error" })
+    }
+
     suspend fun isBatteryWhitelisted(pkg: String): Boolean = withContext(Dispatchers.IO) {
         if (!Shell.isPackage(pkg)) return@withContext false
         val res = Shell.run("cmd deviceidle whitelist")
@@ -168,7 +188,7 @@ object AppPermissionsRepository {
     }
 
     private const val HIOS_POWER_PKG = "com.transsion.batterylab"
-    private const val ULTRA_POWER_KEY = "os_whitelist_provider"
+    private const val HIOS_WHITELIST_KEY = "os_whitelist_provider"
     private val PKG_REGEX = Regex("^[A-Za-z0-9_.]+$")
 
     fun isHios(context: Context): Boolean = try {
@@ -178,19 +198,19 @@ object AppPermissionsRepository {
         false
     }
 
-    private suspend fun readUltraPowerList(): List<String> = withContext(Dispatchers.IO) {
-        val res = Shell.run("settings get secure $ULTRA_POWER_KEY")
+    private suspend fun readHiosWhitelist(): List<String> = withContext(Dispatchers.IO) {
+        val res = Shell.run("settings get secure $HIOS_WHITELIST_KEY")
         if (!res.ok) return@withContext emptyList()
         val raw = res.out.trim()
         if (raw.isEmpty() || raw == "null") emptyList()
         else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() && PKG_REGEX.matches(it) }
     }
 
-    suspend fun isUltraPowerAllowed(pkg: String): Boolean = pkg in readUltraPowerList()
+    suspend fun isHiosWhitelisted(pkg: String): Boolean = pkg in readHiosWhitelist()
 
-    suspend fun setUltraPowerAllowed(pkg: String, allowed: Boolean): ShellResult {
+    suspend fun setHiosWhitelisted(pkg: String, allowed: Boolean): ShellResult {
         if (!Shell.isPackage(pkg)) return ShellResult(false, "Paquete inválido")
-        val list = readUltraPowerList().toMutableList()
+        val list = readHiosWhitelist().toMutableList()
         if (allowed) {
             if (pkg !in list) list.add(pkg)
         } else {
@@ -198,7 +218,7 @@ object AppPermissionsRepository {
         }
         val value = list.joinToString(",")
         val res = withContext(Dispatchers.IO) {
-            Shell.run("settings put secure $ULTRA_POWER_KEY '$value'")
+            Shell.run("settings put secure $HIOS_WHITELIST_KEY '$value'")
         }
         val failed = res.out.contains("Exception") || res.out.contains("Error") || res.out.contains("Failure") ||
             res.out.contains("Permission Denial")
