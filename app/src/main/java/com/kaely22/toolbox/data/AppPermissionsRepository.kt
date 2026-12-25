@@ -130,6 +130,82 @@ object AppPermissionsRepository {
         return ShellResult(ok, res.out.ifBlank { if (ok) "OK" else "Error" })
     }
 
+    suspend fun isBackgroundRestricted(uid: Int): Boolean = withContext(Dispatchers.IO) {
+        if (uid <= 0) return@withContext false
+        val res = Shell.run("cmd netpolicy list restrict-background-blacklist")
+        if (!res.ok) return@withContext false
+        val idx = res.out.indexOf(':')
+        if (idx < 0) return@withContext false
+        res.out.substring(idx + 1).split(Regex("\\s+")).any { it.trim() == uid.toString() }
+    }
+
+    suspend fun setBackgroundRestricted(uid: Int, restricted: Boolean): ShellResult {
+        if (uid <= 0) return ShellResult(false, "UID inválido")
+        val action = if (restricted) "add" else "remove"
+        val res = withContext(Dispatchers.IO) {
+            Shell.run("cmd netpolicy $action restrict-background-blacklist $uid")
+        }
+        val failed = res.out.contains("Exception") || res.out.contains("Error") || res.out.contains("Failure")
+        val ok = res.ok && !failed
+        return ShellResult(ok, res.out.ifBlank { if (ok) "OK" else "Error" })
+    }
+
+    suspend fun isBatteryWhitelisted(pkg: String): Boolean = withContext(Dispatchers.IO) {
+        if (!Shell.isPackage(pkg)) return@withContext false
+        val res = Shell.run("cmd deviceidle whitelist")
+        if (!res.ok) return@withContext false
+        res.lines.any { line -> line.split(',').any { it.trim() == pkg } }
+    }
+
+    suspend fun setBatteryWhitelisted(pkg: String, whitelisted: Boolean): ShellResult {
+        if (!Shell.isPackage(pkg)) return ShellResult(false, "Paquete inválido")
+        val prefix = if (whitelisted) "+" else "-"
+        val res = withContext(Dispatchers.IO) { Shell.run("cmd deviceidle whitelist $prefix$pkg") }
+        val failed = res.out.contains("Unknown package") || res.out.contains("Exception") ||
+            res.out.contains("Error") || res.out.contains("Failure")
+        val ok = res.ok && !failed
+        return ShellResult(ok, res.out.ifBlank { if (ok) "OK" else "Error" })
+    }
+
+    private const val HIOS_POWER_PKG = "com.transsion.batterylab"
+    private const val ULTRA_POWER_KEY = "os_whitelist_provider"
+    private val PKG_REGEX = Regex("^[A-Za-z0-9_.]+$")
+
+    fun isHios(context: Context): Boolean = try {
+        context.packageManager.getPackageInfo(HIOS_POWER_PKG, 0)
+        true
+    } catch (e: PackageManager.NameNotFoundException) {
+        false
+    }
+
+    private suspend fun readUltraPowerList(): List<String> = withContext(Dispatchers.IO) {
+        val res = Shell.run("settings get secure $ULTRA_POWER_KEY")
+        if (!res.ok) return@withContext emptyList()
+        val raw = res.out.trim()
+        if (raw.isEmpty() || raw == "null") emptyList()
+        else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() && PKG_REGEX.matches(it) }
+    }
+
+    suspend fun isUltraPowerAllowed(pkg: String): Boolean = pkg in readUltraPowerList()
+
+    suspend fun setUltraPowerAllowed(pkg: String, allowed: Boolean): ShellResult {
+        if (!Shell.isPackage(pkg)) return ShellResult(false, "Paquete inválido")
+        val list = readUltraPowerList().toMutableList()
+        if (allowed) {
+            if (pkg !in list) list.add(pkg)
+        } else {
+            list.removeAll { it == pkg }
+        }
+        val value = list.joinToString(",")
+        val res = withContext(Dispatchers.IO) {
+            Shell.run("settings put secure $ULTRA_POWER_KEY '$value'")
+        }
+        val failed = res.out.contains("Exception") || res.out.contains("Error") || res.out.contains("Failure") ||
+            res.out.contains("Permission Denial")
+        val ok = res.ok && !failed
+        return ShellResult(ok, res.out.ifBlank { if (ok) "OK" else "Error" })
+    }
+
     suspend fun setOp(pkg: String, op: String, mode: String): ShellResult {
         if (!Shell.isPackage(pkg) || !OP_REGEX.matches(op) || mode !in OP_MODES) {
             return ShellResult(false, "Parámetro inválido")

@@ -61,7 +61,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPermissions: () -> Unit) {
                 ) {
                     Icon(Icons.Filled.Security, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(14.dp))
-                    Text("Permisos y AppOps", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("Permisos de Toolbox", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     Icon(
                         Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         null,

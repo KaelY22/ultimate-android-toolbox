@@ -7,7 +7,8 @@ import java.io.File
 
 data class ToolboxConfig(
     val categories: MutableMap<String, MutableList<String>> = mutableMapOf(),
-    val frozen: MutableSet<String> = mutableSetOf()
+    val frozen: MutableSet<String> = mutableSetOf(),
+    val firewall: MutableSet<String> = mutableSetOf()
 )
 
 object Config {
@@ -35,7 +36,12 @@ object Config {
             if (frozenArr != null) {
                 for (i in 0 until frozenArr.length()) frozen.add(frozenArr.optString(i))
             }
-            ToolboxConfig(categories, frozen)
+            val firewall = mutableSetOf<String>()
+            val firewallArr = root.optJSONArray("firewall")
+            if (firewallArr != null) {
+                for (i in 0 until firewallArr.length()) firewall.add(firewallArr.optString(i))
+            }
+            ToolboxConfig(categories, frozen, firewall)
         } catch (e: Exception) {
             ToolboxConfig()
         }
@@ -48,6 +54,7 @@ object Config {
             for ((name, apps) in config.categories) cats.put(name, JSONArray(apps))
             root.put("categories", cats)
             root.put("frozen", JSONArray(config.frozen.toList()))
+            root.put("firewall", JSONArray(config.firewall.toList()))
             val file = File(context.filesDir, FILE_NAME)
             val tmp = File(context.filesDir, "$FILE_NAME.tmp")
             tmp.writeText(root.toString())

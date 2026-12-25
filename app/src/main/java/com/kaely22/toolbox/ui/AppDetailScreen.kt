@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,7 +72,7 @@ private fun detailToast(context: Context, msg: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppDetailScreen(packageName: String, onBack: () -> Unit, onOpenPermissions: () -> Unit) {
+fun AppDetailScreen(packageName: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val apps by AppRepository.apps.collectAsState()
@@ -157,10 +156,10 @@ fun AppDetailScreen(packageName: String, onBack: () -> Unit, onOpenPermissions: 
                     val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                     intent.data = Uri.parse("package:${entry.packageName}")
                     context.startActivity(intent)
-                },
-                onPermissions = onOpenPermissions
+                }
             )
             CategoriesSection(packageName = entry.packageName, categories = categories)
+            AppPermissionsSections(packageName = entry.packageName, uid = entry.uid)
             InfoSection(entry)
         }
     }
@@ -305,8 +304,7 @@ private fun ActionGrid(
     onExport: () -> Unit,
     onClearData: () -> Unit,
     onUninstall: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onPermissions: () -> Unit
+    onOpenSettings: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -339,14 +337,6 @@ private fun ActionGrid(
                 icon = Icons.Filled.CleaningServices,
                 modifier = Modifier.weight(1f),
                 onClick = onClearData
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionButton(
-                label = "Permisos y AppOps",
-                icon = Icons.Filled.Security,
-                modifier = Modifier.weight(1f),
-                onClick = onPermissions
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

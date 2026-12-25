@@ -69,6 +69,9 @@ object AppRepository {
     private val _disabled = MutableStateFlow<Set<String>>(emptySet())
     val disabled: StateFlow<Set<String>> = _disabled
 
+    private val _firewall = MutableStateFlow<Set<String>>(emptySet())
+    val firewall: StateFlow<Set<String>> = _firewall
+
     private val _removed = MutableStateFlow<List<RemovedEntry>>(emptyList())
     val removed: StateFlow<List<RemovedEntry>> = _removed
 
@@ -115,6 +118,7 @@ object AppRepository {
                     _apps.value = readApps(context)
                     _removed.value = readRemoved(context, _apps.value)
                     refreshFrozen(context)
+                    applyFirewall()
                 }
                 loadedWithShizuku = ShizukuState.ready.value
             } finally {
@@ -127,6 +131,41 @@ object AppRepository {
     private fun publishConfig() {
         _categories.value = config.categories.mapValues { it.value.toList() }
         _frozen.value = config.frozen.toSet()
+        _firewall.value = config.firewall.toSet()
+    }
+
+    private fun applyFirewall() {
+        if (!ShizukuState.ready.value) return
+        val blocked = config.firewall.toSet()
+        if (blocked.isEmpty()) return
+        val cmds = ArrayList<String>()
+        cmds.add("cmd connectivity set-chain3-enabled true")
+        blocked.forEach { cmds.add("cmd connectivity set-package-networking-enabled false $it") }
+        Shell.run(cmds.joinToString(" ; "), timeoutSeconds = 10L + blocked.size * 2L)
+    }
+
+    suspend fun setFirewall(context: Context, pkg: String, blocked: Boolean): ShellResult {
+        if (!Shell.isPackage(pkg)) return ShellResult(false, "Paquete inválido")
+        val cmd = if (blocked) {
+            "cmd connectivity set-chain3-enabled true ; cmd connectivity set-package-networking-enabled false $pkg"
+        } else {
+            "cmd connectivity set-package-networking-enabled true $pkg"
+        }
+        val res = withContext(Dispatchers.IO) { Shell.run(cmd) }
+        val failed = res.out.contains("Exception") || res.out.contains("Error") || res.out.contains("Failure")
+        val ok = res.ok && !failed
+        if (!ok) return ShellResult(false, res.out.ifBlank { "Error" })
+        if (blocked) {
+            config.firewall.add(pkg)
+        } else {
+            config.firewall.remove(pkg)
+        }
+        if (config.firewall.isEmpty()) {
+            withContext(Dispatchers.IO) { Shell.run("cmd connectivity set-chain3-enabled false") }
+        }
+        withContext(Dispatchers.IO) { Config.save(context, config) }
+        _firewall.value = config.firewall.toSet()
+        return ShellResult(true, res.out)
     }
 
     private fun queryDisabled(): Set<String>? {

@@ -15,21 +15,21 @@
 
 | File | Role |
 |---|---|
-| `MainActivity.kt` | Compose entry + NavHost (routes: home, settings, permissions, perm/{pkg}, apps, app/{pkg}, sys_actions, terminal) |
+| `MainActivity.kt` | Compose entry + NavHost (routes: home, settings, permissions, apps, app/{pkg}, sys_actions, terminal) |
 | `core/Shell.kt` | `Shell.run(cmd, timeout)` through reflection on `Shizuku.newProcess`; `ShellResult(ok, out)` + `isPackage`; stdout/stderr drained on threads so the timeout actually kills hung commands |
 | `core/ShizukuState.kt` | `object` with `StateFlow<Boolean> ready`, binder/permission listeners and `requestPermission()` (code 1001) |
 | `core/Theme.kt` | `ToolboxTheme` graphite/violet (darkColorScheme) |
 | `core/Modules.kt` | `Modules.all` registry (id, title, subtitle, icon, group, needsShizuku); groups APPS/SISTEMA/HERRAMIENTAS |
 | `core/Fmt.kt` | `Fmt.size` and `Fmt.date` |
 | `data/AppRepository.kt` | `object` with `StateFlow` for apps/frozen/disabled/categories/loading; `load(ctx, force)` (auto-reloads when Shizuku becomes ready), real stats, freezer vs disabled-outside-Toolbox, `setFrozenMany`, `clearData`, `isCritical`, force-stop, uninstall, export, suspend category CRUD |
-| `data/Config.kt` | `ToolboxConfig` (categories + frozen) in `filesDir/config.json` |
+| `data/Config.kt` | `ToolboxConfig` (categories + frozen + firewall) in `filesDir/config.json` |
 | `data/AppPermissionsRepository.kt` | `loadPermissions` (PackageManager; runtime flag), `loadOps` (parses `cmd appops get`, excludes runtime-permission ops), `setPermission` (`pm grant/revoke`), `setOp` (`cmd appops set`) |
 | `ui/Common.kt` | `ToolboxCard`, `SectionTitle`, `ConfirmDialog`, `AppIcon` (LruCache icon cache) |
 | `ui/HomeScreen.kt` | Shizuku banner, tiles (RAM, free, battery, Android), modules by group |
 | `ui/AppsScreen.kt` | Apps tabs (filter/query/sort/scroll state hoisted in `AppsScreen` with `rememberSaveable`, loading spinner in top bar) and Freezer (categories, LazyHorizontalGrid 2 rows, works before the full app list loads) |
-| `ui/AppDetailScreen.kt` | Storage breakdown, actions (destructive ones with confirmation + Permisos y AppOps), categories chips, copy package, system info |
-| `ui/PermissionsScreen.kt` | Toolbox cards (Shizuku, Usage access, All files + `hasUsageAccess()`) and searchable app picker → `perm/{pkg}` |
-| `ui/AppPermissionsScreen.kt` | Per-app tabs: runtime permissions with switches (grant/revoke) and read-only "Otros permisos"; AppOps list with mode dialog |
+| `ui/AppDetailScreen.kt` | Storage breakdown, actions (destructive ones with confirmation), categories chips, copy package, `AppPermissionsSections` and system info |
+| `ui/PermissionsScreen.kt` | Toolbox own permissions: Shizuku, Usage access, All files + `hasUsageAccess()` |
+| `ui/AppPermissionsSection.kt` | Embedded in app detail: runtime permissions switches, read-only other permissions, AppOps list with mode dialog, network/battery controls (firewall, background data, battery whitelist) and HiOS Ultra Power Save toggle when `com.transsion.batterylab` exists |
 | `ui/SettingsScreen.kt` · `SystemActionsScreen.kt` · `TerminalScreen.kt` | Settings · system actions · terminal |
 
 ## Build / release
